@@ -7,7 +7,7 @@ go 1.27.4
 require (
 	github.com/Azure/azure-sdk-for-go/sdk/azcore v1.24.0
 	github.com/Azure/azure-sdk-for-go/sdk/azidentity v1.15.0
-	github.com/rickar/cal/v2 v2.1.34
+	github.com/rickar/cal/v2 v2.1.35
 	github.com/yuin/goldmark v1.8.7
 	golang.org/x/net v0.63.0
 )
