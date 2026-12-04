@@ -118,9 +118,12 @@ async function dashboard(page) {
   await expect(page.locator('#target-progress small')).toHaveText(['WTD', 'WTD · 8 h', 'FY target']);
   await expect(page.locator('#budget-coverage small')).toHaveText(['Total budget', 'FY coverage']);
   await checkKPIAlignment(page);
-  // Exercise realistic three-digit WTD values even in the empty-data scenario.
+  // Keep long figures covered independently of the date-dependent sample data.
   await page.locator('#target-progress .kpi-part').evaluateAll(elements => {
     ['199.3 %', '148.1 %', '52.5 %'].forEach((value, i) => { elements[i].textContent = value; });
+  });
+  await page.locator('#budget-coverage .kpi-part').evaluateAll(elements => {
+    ['8888.8 h', '188.8 %'].forEach((value, i) => { elements[i].textContent = value; });
   });
   await checkKPIAlignment(page);
 }

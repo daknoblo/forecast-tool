@@ -27,6 +27,10 @@ cd ../..
 FORECAST_BROWSER_TESTS=1 go test ./internal/web -run TestBrowserRegression -count=1
 ```
 
+Dashboard layout checks cover responsive breakpoints with both live sample data
+and fixed long budget/percentage figures, so coverage does not depend on the date.
+KPI font sizing accounts for card padding and borders as well as grid gaps.
+
 See [architecture and design](PLAN.md) for the domain model and source layout.
 The [documentation build guide](DOCSITE.md) explains generated screenshots,
 navigation discovery and preview artifacts.
