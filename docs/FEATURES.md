@@ -67,6 +67,16 @@ excluding vacation. It measures budget coverage, not booked or planned usage.
 Values above 100% are retained; no budget gives 0% when a target exists, and
 no FY target gives a dash while the hours remain visible.
 
+## Project budget charts
+
+Burn-down curves retain weekly data points. A full-year view labels calendar
+weeks roughly every four weeks, with a small tick for every week and a separate
+month row. Hover over any week to see its calendar week, ISO week-year and exact
+remaining budget; only the hovered point is highlighted.
+
+On narrow screens the chart scrolls horizontally instead of squeezing the
+denser labels together. Budget calculations and the dashed ideal line are unchanged.
+
 ## Project validation and existing inconsistencies
 
 The Projects page warns about invalid details in existing projects, including

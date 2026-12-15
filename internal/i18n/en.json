@@ -1,4 +1,5 @@
 {
+  "KW%02d / %d · Restbudget: %s h": "CW%02d / %d · Remaining budget: %s h",
   "Projektangaben prüfen": "Review project details",
   "Es gibt ungültige Angaben in bestehenden Projekten (auch in anderen Fiskaljahren). Unveränderte Projektfehler blockieren andere Projekte nicht. Bitte korrigiere die betroffenen Angaben; Änderungen am betroffenen Projekt müssen gültig sein.": "Existing projects contain invalid details (including other fiscal years). Unchanged project errors do not block other projects. Please correct the affected details; changes to the affected project must be valid.",
   "Das Projekt konnte nicht gespeichert werden.": "The project could not be saved.",

@@ -278,7 +278,11 @@ table.tokens td { vertical-align: middle; padding-top: 0.25rem; padding-bottom: 
 .project-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
 .project-kpis { display: flex; gap: 1rem; flex-wrap: wrap; color: var(--muted); font-size: 0.9rem; }
 .project-kpis strong { color: var(--text); }
-.burndown-wrap { margin: 0.75rem 0; }
+.burndown-wrap { margin: 0.75rem 0; overflow-x: auto; }
+.burndown-wrap .burndown { min-width: 640px; }
+.burn-week circle { opacity: 0; pointer-events: none; }
+.burn-week:hover circle { opacity: 1; }
+.burn-week:hover rect { fill: #2563eb; fill-opacity: 0.04; }
 .burndown { width: 100%; height: auto; }
 details summary { cursor: pointer; color: var(--accent); margin-top: 0.5rem; }
 details form { margin-top: 0.75rem; }

@@ -90,16 +90,18 @@ func burndownSVG(points []forecast.BurnPoint, budget float64, color string, lang
 	}
 	fmt.Fprintf(&b, `<polyline fill="none" stroke="%s" stroke-width="2" points="%s"/>`, color, strings.TrimSpace(pts.String()))
 
-	// x labels: KW every ~step points, plus a month label whenever the month changes.
-	step := (n - 1) / 6
+	// Keep labels at least 41 SVG units apart; full-year windows use four weeks.
+	step := int(math.Ceil(float64(n-1) / 16))
 	if step < 1 {
 		step = 1
 	}
 	prevMonth := 0
 	for i, p := range points {
 		xx := x(i)
-		if i%step == 0 || i == n-1 {
-			fmt.Fprintf(&b, tr(`<text x="%g" y="%g" font-size="10" fill="#64748b" text-anchor="middle">KW%02d</text>`),
+		fmt.Fprintf(&b, `<line class="burn-week-tick" x1="%g" y1="%g" x2="%g" y2="%g" stroke="#cbd5e1"/>`,
+			xx, padT+plotH, xx, padT+plotH+4)
+		if (i%step == 0 && n-1-i >= step) || i == n-1 {
+			fmt.Fprintf(&b, tr(`<text class="burn-week-label" x="%g" y="%g" font-size="10" fill="#64748b" text-anchor="middle">KW%02d</text>`),
 				xx, padT+plotH+15, p.ISOWeek)
 		}
 		if p.Month != prevMonth {
@@ -112,6 +114,15 @@ func burndownSVG(points []forecast.BurnPoint, budget float64, color string, lang
 			fmt.Fprintf(&b, tr(`<text x="%g" y="%g" font-size="10" font-weight="600" fill="#475569" text-anchor="middle">%s</text>`),
 				xx, padT+plotH+30, label)
 		}
+	}
+
+	// Full-height hit areas make each weekly value discoverable without dot clutter.
+	for i, p := range points {
+		left, right := x(i)-plotW/float64(n-1)/2, x(i)+plotW/float64(n-1)/2
+		left, right = math.Max(padL, left), math.Min(padL+plotW, right)
+		title := fmt.Sprintf(tr("KW%02d / %d · Restbudget: %s h"), p.ISOWeek, p.Year, chartHours(p.Remaining))
+		fmt.Fprintf(&b, `<g class="burn-week"><title>%s</title><rect x="%g" y="%g" width="%g" height="%g" fill="transparent"/><circle cx="%g" cy="%g" r="3" fill="%s"/></g>`,
+			template.HTMLEscapeString(title), left, padT, right-left, plotH, x(i), y(p.Remaining), color)
 	}
 
 	b.WriteString(`</svg>`)

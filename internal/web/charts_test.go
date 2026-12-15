@@ -1,6 +1,7 @@
 package web
 
 import (
+	"fmt"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -19,6 +20,57 @@ var (
 	polylineRe = regexp.MustCompile(`<polyline fill="none" stroke="(#[0-9a-f]{6})" stroke-width="2\.5"(?: stroke-dasharray="5 3")? points="([^"]+)"`)
 	pillRe     = regexp.MustCompile(`<text x="[\d.]+" y="14" font-size="11" font-weight="600" fill="#ffffff" text-anchor="middle">([^<]+)</text>`)
 )
+
+func TestBurndownWeeklyDetail(t *testing.T) {
+	for _, count := range []int{2, 8, 16, 59, 64} {
+		points := make([]forecast.BurnPoint, count)
+		start := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+		for i := range points {
+			day := start.AddDate(0, 0, i*7)
+			year, week := day.ISOWeek()
+			points[i] = forecast.BurnPoint{Year: year, ISOWeek: week, Month: int(day.Month()), Remaining: 630 - float64(i)*11.25}
+		}
+		for _, language := range []string{"de", "en"} {
+			svg := string(burndownSVG(points, 630, "#123456", language))
+			labels := regexp.MustCompile(`<text class="burn-week-label" x="([^"]+)"[^>]*>([^<]+)</text>`).FindAllStringSubmatch(svg, -1)
+			if count >= 59 && (len(labels) < 14 || len(labels) > 16) {
+				t.Fatalf("%d weeks: expected 14–16 readable labels, got %d", count, len(labels))
+			}
+			previous := -100.0
+			for _, label := range labels {
+				x, err := strconv.ParseFloat(label[1], 64)
+				if err != nil || x-previous < 41.2 {
+					t.Fatalf("%d weeks: colliding labels at %s", count, label[1])
+				}
+				previous = x
+			}
+			if strings.Count(svg, `class="burn-week-tick"`) != count || strings.Count(svg, `class="burn-week"`) != count {
+				t.Fatal("every weekly value needs a tick and hover target")
+			}
+			for _, i := range []int{0, count - 1} {
+				p := points[i]
+				term := "Restbudget"
+				week := "KW"
+				if language == "en" {
+					term, week = "Remaining budget", "CW"
+				}
+				want := fmt.Sprintf("%s%02d / %d · %s: %s h", week, p.ISOWeek, p.Year, term, chartHours(p.Remaining))
+				if !strings.Contains(svg, "<title>"+want+"</title>") {
+					t.Fatalf("missing precise tooltip %q", want)
+				}
+			}
+			curve := regexp.MustCompile(`<polyline fill="none" stroke="#123456" stroke-width="2" points="([^"]+)"`).FindStringSubmatch(svg)
+			if len(curve) != 2 || len(chartPoints(t, curve[1])) != count {
+				t.Fatal("weekly curve lost data points")
+			}
+		}
+	}
+	for _, count := range []int{0, 1} {
+		if svg := string(burndownSVG(make([]forecast.BurnPoint, count), 0, "", "en")); strings.Contains(svg, "NaN") || strings.Contains(svg, "burn-week") {
+			t.Fatal("empty charts must remain safe placeholders")
+		}
+	}
+}
 
 // chartPoints parses the "x,y x,y ..." points of a polyline.
 func chartPoints(t *testing.T, s string) [][2]float64 {

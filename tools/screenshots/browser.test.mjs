@@ -126,6 +126,30 @@ async function dashboard(page) {
     ['8888.8 h', '188.8 %'].forEach((value, i) => { elements[i].textContent = value; });
   });
   await checkKPIAlignment(page);
+  if (scenario === 'dashboard-populated') {
+    await page.goto('/projects');
+    const chart = page.locator('.burndown').first();
+    const weeks = chart.locator('.burn-week');
+    assert.ok(await weeks.count() > 0, 'missing weekly hover values');
+    await expect(weeks.first().locator('title')).toContainText('Remaining budget:');
+    await weeks.nth(3).locator('rect').hover();
+    await expect(weeks.nth(3).locator('circle')).toHaveCSS('opacity', '1');
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      const bounds = await chart.locator('.burn-week-label').evaluateAll(elements => elements.map(el => {
+        const box = el.getBoundingClientRect();
+        return { left: box.left, right: box.right };
+      }));
+      for (let i = 1; i < bounds.length; i++) {
+        assert.ok(bounds[i].left >= bounds[i - 1].right + 2, `week labels collide at ${width}px`);
+      }
+      const wrap = chart.locator('..');
+      assert.ok(await wrap.evaluate(el => el.getBoundingClientRect().right <= innerWidth), 'chart wrapper exceeds viewport');
+      if (width === 390) {
+        assert.ok(await wrap.evaluate(el => el.scrollWidth > el.clientWidth), 'mobile chart should scroll instead of shrinking labels');
+      }
+    }
+  }
 }
 
 async function monthly(page) {
