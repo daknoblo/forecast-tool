@@ -21,6 +21,33 @@ var (
 	pillRe     = regexp.MustCompile(`<text x="[\d.]+" y="14" font-size="11" font-weight="600" fill="#ffffff" text-anchor="middle">([^<]+)</text>`)
 )
 
+func TestBurndownCenteredMonths(t *testing.T) {
+	points := []forecast.BurnPoint{
+		{Month: 12, Year: 2026}, {Month: 12, Year: 2026},
+		{Month: 1, Year: 2027}, {Month: 1, Year: 2027}, {Month: 1, Year: 2027},
+		{Month: 2, Year: 2027}, {Month: 2, Year: 2027},
+	}
+	for _, language := range []string{"de", "en"} {
+		svg := string(burndownSVG(points, 100, "#123456", language))
+		labels := regexp.MustCompile(`<text class="burn-month-label" x="([^"]+)"[^>]*text-anchor="middle">([^<]+)</text>`).FindAllStringSubmatch(svg, -1)
+		if len(labels) != 3 {
+			t.Fatal("missing centered month labels")
+		}
+		for i, want := range []float64{154, 429, 649} {
+			got, err := strconv.ParseFloat(labels[i][1], 64)
+			if err != nil || math.Abs(got-want) > 0.001 {
+				t.Fatalf("month %d centered at %g, want %g", i, got, want)
+			}
+		}
+		if labels[1][2] != "Jan '27" {
+			t.Fatalf("unshortened year: %q", labels[1][2])
+		}
+		if strings.Index(svg, `class="burn-month-boundary"`) > strings.Index(svg, "<polyline") {
+			t.Fatal("month lines must not cover the budget curve")
+		}
+	}
+}
+
 func TestBurndownWeeklyDetail(t *testing.T) {
 	for _, count := range []int{2, 8, 16, 59, 64} {
 		points := make([]forecast.BurnPoint, count)

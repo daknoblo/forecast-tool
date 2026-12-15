@@ -73,6 +73,9 @@ Burn-down curves retain weekly data points. A full-year view labels calendar
 weeks roughly every four weeks, with a small tick for every week and a separate
 month row. Hover over any week to see its calendar week, ISO week-year and exact
 remaining budget; only the hovered point is highlighted.
+Month captions are centered within their visible spans, with abbreviated years
+such as `Jan '27`. Muted blue-grey vertical lines distinguish month boundaries
+from the lighter horizontal budget grid.
 
 On narrow screens the chart scrolls horizontally instead of squeezing the
 denser labels together. Budget calculations and the dashed ideal line are unchanged.

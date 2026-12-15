@@ -136,12 +136,14 @@ async function dashboard(page) {
     await expect(weeks.nth(3).locator('circle')).toHaveCSS('opacity', '1');
     for (const width of [390, 1280]) {
       await page.setViewportSize({ width, height: 900 });
-      const bounds = await chart.locator('.burn-week-label').evaluateAll(elements => elements.map(el => {
-        const box = el.getBoundingClientRect();
-        return { left: box.left, right: box.right };
-      }));
-      for (let i = 1; i < bounds.length; i++) {
-        assert.ok(bounds[i].left >= bounds[i - 1].right + 2, `week labels collide at ${width}px`);
+      for (const selector of ['.burn-week-label', '.burn-month-label']) {
+        const bounds = await chart.locator(selector).evaluateAll(elements => elements.map(el => {
+          const box = el.getBoundingClientRect();
+          return { left: box.left, right: box.right };
+        }));
+        for (let i = 1; i < bounds.length; i++) {
+          assert.ok(bounds[i].left >= bounds[i - 1].right + 2, `${selector} labels collide at ${width}px`);
+        }
       }
       const wrap = chart.locator('..');
       assert.ok(await wrap.evaluate(el => el.getBoundingClientRect().right <= innerWidth), 'chart wrapper exceeds viewport');

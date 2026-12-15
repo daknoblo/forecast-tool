@@ -79,6 +79,27 @@ func burndownSVG(points []forecast.BurnPoint, budget float64, color string, lang
 		fmt.Fprintf(&b, tr(`<text x="%g" y="%g" font-size="10" fill="#64748b" text-anchor="end">%s</text>`), padL-6, yy+3, chartHours(round1(val)))
 	}
 
+	// Center month captions within their visible spans, not on the boundary.
+	for start := 0; start < n; {
+		end := start + 1
+		for end < n && points[end].Month == points[start].Month {
+			end++
+		}
+		left, right := x(start), x(n-1)
+		if end < n {
+			right = x(end)
+		}
+		p := points[start]
+		label := tr(monthAbbrev(p.Month))
+		if p.Month == 1 {
+			label = fmt.Sprintf("%s '%02d", label, p.Year%100)
+		}
+		fmt.Fprintf(&b, `<line class="burn-month-boundary" x1="%g" y1="%g" x2="%g" y2="%g" stroke="#b8cbd9"/>`, left, padT, left, padT+plotH)
+		fmt.Fprintf(&b, `<text class="burn-month-label" x="%g" y="%g" font-size="10" font-weight="600" fill="#475569" text-anchor="middle">%s</text>`,
+			(left+right)/2, padT+plotH+30, label)
+		start = end
+	}
+
 	// ideal line (full budget at the start -> 0 at the end)
 	fmt.Fprintf(&b, `<line x1="%g" y1="%g" x2="%g" y2="%g" stroke="#94a3b8" stroke-dasharray="4 4"/>`,
 		x(0), y(budget), x(n-1), y(0))
@@ -95,7 +116,6 @@ func burndownSVG(points []forecast.BurnPoint, budget float64, color string, lang
 	if step < 1 {
 		step = 1
 	}
-	prevMonth := 0
 	for i, p := range points {
 		xx := x(i)
 		fmt.Fprintf(&b, `<line class="burn-week-tick" x1="%g" y1="%g" x2="%g" y2="%g" stroke="#cbd5e1"/>`,
@@ -103,16 +123,6 @@ func burndownSVG(points []forecast.BurnPoint, budget float64, color string, lang
 		if (i%step == 0 && n-1-i >= step) || i == n-1 {
 			fmt.Fprintf(&b, tr(`<text class="burn-week-label" x="%g" y="%g" font-size="10" fill="#64748b" text-anchor="middle">KW%02d</text>`),
 				xx, padT+plotH+15, p.ISOWeek)
-		}
-		if p.Month != prevMonth {
-			prevMonth = p.Month
-			label := tr(monthAbbrev(p.Month))
-			if p.Month == 1 {
-				label = fmt.Sprintf("%s %d", label, p.Year)
-			}
-			fmt.Fprintf(&b, `<line x1="%g" y1="%g" x2="%g" y2="%g" stroke="#e2e8f0"/>`, xx, padT, xx, padT+plotH)
-			fmt.Fprintf(&b, tr(`<text x="%g" y="%g" font-size="10" font-weight="600" fill="#475569" text-anchor="middle">%s</text>`),
-				xx, padT+plotH+30, label)
 		}
 	}
 
