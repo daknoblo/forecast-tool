@@ -49,6 +49,11 @@ collects every requirement stated so far as the binding reference.
   fiscal year. `Project.Bookable(iso)` checks membership with a lexicographic
   string comparison. API entry writes use it for warnings only; generated
   monthly plans must respect it. `Validate` checks the date format and `startDate <= endDate`.
+  Mutations validate new/changed projects but tolerate local errors in unchanged
+  projects; document identity/reference constraints remain strict. Web project
+  writes use `Mutate`, report validation/persistence errors and never silently
+  clear malformed dates. The Projects page lists existing project warnings,
+  including other fiscal years, without automatically correcting stored values.
   `active` marks a project as **finished** rather than merely hiding it: an
   inactive project releases the budget it never planned
   (see "Project booking window & burn rate").
@@ -1037,7 +1042,8 @@ collects every requirement stated so far as the binding reference.
   analogous to the AI key status (`APIReadSet`/`APIWriteSet` in
   `handleSettings`).
 - **Write paths go through `store.Mutate`** (copy-on-write: clone → mutate →
-  `normalize` → `models.Validate` → persist and swap only on success). Reads use
+  `normalize` → `models.ValidateMutation` → persist and swap only on success).
+  Full-document `models.Validate` remains strict. Reads use
   `Snapshot()`/`Marshal()`. `GET` responses **redact** the AI key
   (`AI.APIKey=""`).
 - **Endpoints:** read (`GET`): `/data`, `/settings`,

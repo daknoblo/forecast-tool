@@ -67,6 +67,23 @@ excluding vacation. It measures budget coverage, not booked or planned usage.
 Values above 100% are retained; no budget gives 0% when a target exists, and
 no FY target gives a dash while the hours remain visible.
 
+## Project validation and existing inconsistencies
+
+The Projects page warns about invalid details in existing projects, including
+projects from other fiscal years. Switch to the relevant fiscal year to repair
+the affected project. Dates are never corrected automatically.
+
+An unchanged project's invalid details (for example an end date before its
+start date) do not block creating or updating another project through the UI
+or API. Newly created and changed projects must pass validation; editing an
+invalid project requires repairing its invalid details in the same save.
+Duplicate project IDs, duplicate assignment IDs within a fiscal year and broken
+entry references still fail the document integrity checks.
+
+Web project writes are atomic: invalid dates and duplicate assignments return
+an explicit error, and failed saves leave memory and disk unchanged. Autosave
+displays the error instead of reporting success.
+
 ## Application language
 
 Under **Settings → Language**, choose **Deutsch** or **English**. The selection

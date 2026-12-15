@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html/template"
 	"io/fs"
@@ -262,10 +263,11 @@ func (s *Server) handleProjects(w http.ResponseWriter, r *http.Request) {
 	})
 
 	s.render(w, r, "projects.html", map[string]any{
-		"Active":   "projects",
-		"Settings": d.Settings,
-		"FYYears":  fyYears(d),
-		"Views":    views,
+		"Active":          "projects",
+		"Settings":        d.Settings,
+		"FYYears":         fyYears(d),
+		"Views":           views,
+		"ProjectWarnings": models.ProjectWarnings(d),
 	})
 }
 
@@ -284,9 +286,9 @@ func (s *Server) handleProjectCreate(w http.ResponseWriter, r *http.Request) {
 	if budget < 0 {
 		budget = 0
 	}
-	startDate := validISODate(r.FormValue("startDate"))
-	endDate := validISODate(r.FormValue("endDate"))
-	_ = s.store.Update(func(d *models.Data) error {
+	startDate := trim(r.FormValue("startDate"))
+	endDate := trim(r.FormValue("endDate"))
+	err := s.store.Mutate(func(d *models.Data) error {
 		if assignmentTaken(d.Projects, assignmentID, d.Settings.Year, "") {
 			return errAssignmentTaken
 		}
@@ -307,6 +309,10 @@ func (s *Server) handleProjectCreate(w http.ResponseWriter, r *http.Request) {
 		})
 		return nil
 	})
+	if err != nil {
+		s.projectWriteError(w, r, err)
+		return
+	}
 	http.Redirect(w, r, "/projects", http.StatusSeeOther)
 }
 
@@ -326,9 +332,9 @@ func (s *Server) handleProjectUpdate(w http.ResponseWriter, r *http.Request) {
 	if color != "" && !models.IsHexColor(color) {
 		color = ""
 	}
-	startDate := validISODate(r.FormValue("startDate"))
-	endDate := validISODate(r.FormValue("endDate"))
-	_ = s.store.Update(func(d *models.Data) error {
+	startDate := trim(r.FormValue("startDate"))
+	endDate := trim(r.FormValue("endDate"))
+	err := s.store.Mutate(func(d *models.Data) error {
 		for i := range d.Projects {
 			if d.Projects[i].ID == id {
 				if name != "" {
@@ -350,10 +356,15 @@ func (s *Server) handleProjectUpdate(w http.ResponseWriter, r *http.Request) {
 				}
 				d.Projects[i].StartDate = startDate
 				d.Projects[i].EndDate = endDate
+				return nil
 			}
 		}
-		return nil
+		return errProjectNotFound
 	})
+	if err != nil {
+		s.projectWriteError(w, r, err)
+		return
+	}
 	if isAutoSave(r) {
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -372,20 +383,25 @@ func (s *Server) handleProjectActive(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	active := r.FormValue("active") == "1"
-	_ = s.store.Update(func(d *models.Data) error {
+	err := s.store.Mutate(func(d *models.Data) error {
 		for i := range d.Projects {
 			if d.Projects[i].ID == id {
 				d.Projects[i].Active = active
+				return nil
 			}
 		}
-		return nil
+		return errProjectNotFound
 	})
+	if err != nil {
+		s.projectWriteError(w, r, err)
+		return
+	}
 	http.Redirect(w, r, "/projects", http.StatusSeeOther)
 }
 
 func (s *Server) handleProjectDelete(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	_ = s.store.Update(func(d *models.Data) error {
+	err := s.store.Mutate(func(d *models.Data) error {
 		out := make([]models.Project, 0, len(d.Projects))
 		removed := false
 		for _, p := range d.Projects {
@@ -410,7 +426,32 @@ func (s *Server) handleProjectDelete(w http.ResponseWriter, r *http.Request) {
 		d.Entries = entries
 		return nil
 	})
+	if err != nil {
+		s.projectWriteError(w, r, err)
+		return
+	}
 	http.Redirect(w, r, "/projects", http.StatusSeeOther)
+}
+
+var errProjectNotFound = errors.New("Projekt nicht gefunden")
+
+func (s *Server) projectWriteError(w http.ResponseWriter, r *http.Request, err error) {
+	s.logger.Error("project save failed", "error", err, "path", r.URL.Path)
+	status, message := http.StatusInternalServerError, "Das Projekt konnte nicht gespeichert werden."
+	var validation *storage.ValidationError
+	switch {
+	case errors.As(err, &validation):
+		status, message = http.StatusBadRequest, err.Error()
+	case errors.Is(err, errAssignmentTaken):
+		status, message = http.StatusConflict, "Die Assignment ID ist in diesem Fiskaljahr bereits vergeben."
+	case errors.Is(err, errProjectNotFound):
+		status, message = http.StatusNotFound, err.Error()
+	}
+	if isAutoSave(r) {
+		s.localizedJSONError(w, r, status, message)
+		return
+	}
+	http.Error(w, s.translate(r, message), status)
 }
 
 // --- Goal (fiscal year target) ---

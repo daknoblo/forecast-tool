@@ -25,7 +25,7 @@ func TestBrowserRegression(t *testing.T) {
 	}
 	t.Setenv(api.ReadTokenEnv, "")
 	t.Setenv(api.WriteTokenEnv, "browser-fixture-write")
-	for _, scenario := range []string{"dashboard-empty", "dashboard-populated", "month", "month-unallocated"} {
+	for _, scenario := range []string{"dashboard-empty", "dashboard-populated", "projects-invalid", "month", "month-unallocated"} {
 		t.Run(scenario, func(t *testing.T) {
 			var handler http.Handler
 			var month string
@@ -97,6 +97,18 @@ func TestBrowserRegression(t *testing.T) {
 					return nil
 				}); err != nil {
 					t.Fatal(err)
+				}
+				if scenario == "projects-invalid" {
+					if err := store.Update(func(d *models.Data) error {
+						d.Projects = append(d.Projects, models.Project{
+							ID: "legacy", AssignmentID: "legacy", Name: "Legacy project",
+							FiscalYear: d.Settings.Year, Active: true, Color: "#2563eb",
+							StartDate: "2026-04-27", EndDate: "2025-06-28",
+						})
+						return nil
+					}); err != nil {
+						t.Fatal(err)
+					}
 				}
 			}
 			server := httptest.NewServer(handler)

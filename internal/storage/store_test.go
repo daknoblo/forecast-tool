@@ -10,6 +10,74 @@ import (
 	"github.com/daknoblo/forecast-tool/internal/models"
 )
 
+func TestMutateIsolatesUnchangedProjectErrors(t *testing.T) {
+	s, path := newStore(t)
+	bad := models.Project{ID: "bad", AssignmentID: "old", Name: "Legacy", FiscalYear: 2027, Active: true, StartDate: "2026-04-27", EndDate: "2025-06-28"}
+	if err := s.Update(func(d *models.Data) error {
+		d.Projects = append(d.Projects, bad)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	good := models.Project{ID: "good", AssignmentID: "new", Name: "New", FiscalYear: 2027, Active: true}
+	if err := s.Mutate(func(d *models.Data) error {
+		d.Projects = append(d.Projects, good)
+		return nil
+	}); err != nil {
+		t.Fatalf("unrelated creation blocked: %v", err)
+	}
+	if err := models.Validate(s.Snapshot()); err == nil {
+		t.Fatal("strict validation must still report the legacy error")
+	}
+	for _, tc := range []struct {
+		name string
+		edit func(*models.Data)
+	}{
+		{"change-invalid-project", func(d *models.Data) { d.Projects[len(d.Projects)-2].Name = "Changed" }},
+		{"new-invalid-project", func(d *models.Data) {
+			p := bad
+			p.ID = "bad2"
+			p.AssignmentID = "other"
+			d.Projects = append(d.Projects, p)
+		}},
+		{"duplicate-id", func(d *models.Data) { d.Projects = append(d.Projects, good) }},
+		{"duplicate-assignment", func(d *models.Data) { p := good; p.ID = "good2"; d.Projects = append(d.Projects, p) }},
+		{"orphan-entry", func(d *models.Data) {
+			d.Entries = append(d.Entries, models.Entry{Date: "2026-08-03", ProjectID: "missing", Hours: 8})
+		}},
+		{"invalid-settings", func(d *models.Data) { d.Settings.Language = "xx" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before := s.Snapshot()
+			if err := s.Mutate(func(d *models.Data) error { tc.edit(d); return nil }); err == nil {
+				t.Fatal("invalid mutation accepted")
+			}
+			reopened, err := New(path)
+			if err != nil || !reflect.DeepEqual(before, s.Snapshot()) || !reflect.DeepEqual(before, reopened.Snapshot()) {
+				t.Fatal("rejected mutation changed memory or disk")
+			}
+		})
+	}
+	if err := s.Mutate(func(d *models.Data) error {
+		d.Projects[len(d.Projects)-1].Name = "Updated"
+		d.Entries = append(d.Entries, models.Entry{Date: "2026-08-03", ProjectID: "good", Hours: 8})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := New(path)
+	if err != nil || !reflect.DeepEqual(s.Snapshot(), reopened.Snapshot()) {
+		t.Fatal("valid changes failed to persist alongside legacy error")
+	}
+	before := s.Snapshot()
+	if err := os.Mkdir(path+".tmp", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Mutate(func(d *models.Data) error { d.Projects[len(d.Projects)-1].Name = "Failed"; return nil }); err == nil || !reflect.DeepEqual(before, s.Snapshot()) {
+		t.Fatal("disk failure must roll back even with legacy errors")
+	}
+}
+
 func TestMonthPlanningPersistenceAndRollback(t *testing.T) {
 	s, path := newStore(t)
 	if err := s.Mutate(func(d *models.Data) error {

@@ -249,6 +249,37 @@ async function monthly(page) {
   await expect(page.locator('#month-response-field')).toBeHidden();
 }
 
+async function projectsWithInvalidLegacyData(page) {
+  await page.goto('/projects');
+  await expect(page.getByRole('alert')).toContainText('Legacy project');
+  const form = page.locator('form[action="/projects"]');
+  await form.locator('[name="name"]').fill('New project');
+  await form.locator('[name="assignmentId"]').fill('new-project');
+  await form.locator('[name="budget"]').fill('200');
+  await form.getByRole('button', { name: 'Anlegen', exact: true }).click();
+  await expect(page.locator('.project h2').filter({ hasText: 'New project' })).toBeVisible();
+  const legacy = page.locator('.project').filter({ has: page.locator('h2', { hasText: 'Legacy project' }) });
+  await legacy.locator('summary').click();
+  const rejected = page.waitForResponse(response => response.url().endsWith('/projects/legacy/update') && response.status() === 400);
+  await legacy.locator('[name="endDate"]').fill('2025-06-29');
+  await legacy.locator('[name="endDate"]').blur();
+  await rejected;
+  await expect(legacy.locator('[data-save-status]')).toHaveClass(/error/);
+  await page.goto('/settings');
+  await page.locator('select[name="language"]').selectOption('en');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await page.goto('/projects');
+  await expect(page.getByRole('alert')).toContainText('Review project details');
+  await expect(page.getByRole('alert')).toContainText('is before startDate');
+  const repaired = await page.request.post('/projects/legacy/update', {
+    headers: { 'X-Requested-With': 'fetch' },
+    form: { name: 'Legacy project', assignmentId: 'legacy', budget: '0', startDate: '2026-04-27', endDate: '2026-12-31' },
+  });
+  assert.equal(repaired.status(), 204, await repaired.text());
+  await page.reload();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+}
+
 test(scenario, { timeout: 100_000 }, async () => {
   const browser = await chromium.launch();
   try {
@@ -257,6 +288,7 @@ test(scenario, { timeout: 100_000 }, async () => {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     if (scenario.startsWith('dashboard-')) await dashboard(page);
+    else if (scenario === 'projects-invalid') await projectsWithInvalidLegacyData(page);
     else await monthly(page);
     assert.deepEqual(errors, [], 'uncaught browser JavaScript errors');
     await context.close();

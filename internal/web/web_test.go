@@ -17,6 +17,87 @@ import (
 	"github.com/daknoblo/forecast-tool/internal/storage"
 )
 
+func TestProjectValidationAndLegacyWarnings(t *testing.T) {
+	for _, language := range []string{"de", "en"} {
+		t.Run(language, func(t *testing.T) {
+			h, st := newTestServer(t)
+			if err := st.Update(func(d *models.Data) error {
+				d.Settings.Language = language
+				d.Projects = append(d.Projects, models.Project{ID: "bad", AssignmentID: "old", Name: "Legacy <project>", FiscalYear: d.Settings.Year, StartDate: "2026-04-27", EndDate: "2025-06-28"})
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			post := func(path, form string, autosave bool) *httptest.ResponseRecorder {
+				req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(form))
+				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+				if autosave {
+					req.Header.Set("X-Requested-With", "fetch")
+				}
+				rec := httptest.NewRecorder()
+				h.ServeHTTP(rec, req)
+				return rec
+			}
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/projects", nil))
+			want := "Projektangaben prüfen"
+			if language == "en" {
+				want = "Review project details"
+			}
+			if rec.Code != 200 || !strings.Contains(rec.Body.String(), want) || !strings.Contains(rec.Body.String(), "Legacy &lt;project&gt;") {
+				t.Fatal("missing escaped legacy warning", rec.Body.String())
+			}
+			if rec := post("/projects", "name=New&assignmentId=new&budget=200", false); rec.Code != 303 {
+				t.Fatal(rec.Code, rec.Body.String())
+			}
+			created := st.Snapshot().Projects[len(st.Snapshot().Projects)-1]
+			before := st.Snapshot()
+			for _, path := range []string{"/projects", "/projects/" + created.ID + "/update"} {
+				rec := post(path, "name=Invalid&assignmentId=another&budget=100&startDate=2027-01-02&endDate=2026-01-01", true)
+				if rec.Code != 400 || !strings.Contains(rec.Body.String(), `"error"`) {
+					t.Fatal("invalid date range must return explicit error", rec.Code, rec.Body.String())
+				}
+			}
+			if len(st.Snapshot().Projects) != len(before.Projects) || st.Snapshot().Projects[len(before.Projects)-1] != created {
+				t.Fatal("invalid UI writes changed data")
+			}
+			for _, form := range []string{
+				"name=Invalid&assignmentId=new&budget=100&startDate=not-a-date",
+				"name=Changed&assignmentId=old&budget=100",
+			} {
+				rec := post("/projects/"+created.ID+"/update", form, true)
+				if rec.Code != 400 && rec.Code != 409 {
+					t.Fatal("malformed date or duplicate assignment accepted", rec.Code)
+				}
+				if st.Snapshot().Projects[len(before.Projects)-1] != created {
+					t.Fatal("rejected update partially mutated the project")
+				}
+			}
+			if rec := post("/projects/"+created.ID+"/update", "name=Updated&assignmentId=new&budget=168", true); rec.Code != 204 {
+				t.Fatal(rec.Code, rec.Body.String())
+			}
+			if rec := post("/projects/bad/update", "name=Repaired&assignmentId=old&budget=100&startDate=2026-04-27&endDate=2026-12-31", true); rec.Code != 204 {
+				t.Fatal(rec.Code, rec.Body.String())
+			}
+			rec = httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/projects", nil))
+			if strings.Contains(rec.Body.String(), want) {
+				t.Fatal("warning remained after repair")
+			}
+			if err := os.Mkdir(st.Path()+".tmp", 0o700); err != nil {
+				t.Fatal(err)
+			}
+			before = st.Snapshot()
+			if rec := post("/projects/"+created.ID+"/update", "name=NotSaved&assignmentId=new&budget=168", true); rec.Code != 500 {
+				t.Fatal("disk failure must be surfaced", rec.Code, rec.Body.String())
+			}
+			if st.Snapshot().Projects[len(before.Projects)-1] != before.Projects[len(before.Projects)-1] {
+				t.Fatal("failed persistence changed project")
+			}
+		})
+	}
+}
+
 // newTestHandler builds a server backed by a throwaway data file.
 func newTestHandler(t *testing.T) http.Handler {
 	t.Helper()

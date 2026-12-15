@@ -23,6 +23,39 @@ const (
 	writeTok = "write-secret-token"
 )
 
+func TestProjectWritesIgnoreUnchangedLegacyErrors(t *testing.T) {
+	st := newTestStore(t)
+	year := activeYear(t, st)
+	seedProject(t, st, models.Project{ID: "bad", AssignmentID: "old", Name: "Legacy", FiscalYear: year, StartDate: "2026-04-27", EndDate: "2025-06-28"})
+	h := newTestServer(t, st, readTok, writeTok)
+	rec := do(t, h, "POST", "/api/v1/projects", writeTok, map[string]any{"name": "New", "assignmentId": "new", "budgetHours": 200})
+	if rec.Code != http.StatusCreated {
+		t.Fatal(rec.Code, rec.Body.String())
+	}
+	var created models.Project
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		id     string
+		body   map[string]any
+		status int
+	}{
+		{created.ID, map[string]any{"budgetHours": 168}, http.StatusOK},
+		{created.ID, map[string]any{"startDate": "2027-01-02", "endDate": "2026-12-01"}, http.StatusBadRequest},
+		{"bad", map[string]any{"name": "Still invalid"}, http.StatusBadRequest},
+		{"bad", map[string]any{"endDate": "2026-12-31"}, http.StatusOK},
+	} {
+		rec := do(t, h, "PUT", "/api/v1/projects/"+tc.id, writeTok, tc.body)
+		if rec.Code != tc.status {
+			t.Fatalf("%s: %d %s", tc.id, rec.Code, rec.Body.String())
+		}
+	}
+	if err := models.Validate(st.Snapshot()); err != nil {
+		t.Fatalf("repair failed: %v", err)
+	}
+}
+
 func newTestStore(t *testing.T) *storage.Store {
 	t.Helper()
 	st, err := storage.New(filepath.Join(t.TempDir(), "data.json"))

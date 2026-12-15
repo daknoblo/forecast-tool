@@ -20,6 +20,12 @@ type Store struct {
 	data models.Data
 }
 
+// ValidationError identifies a rejected mutation, distinct from a disk failure.
+type ValidationError struct{ Err error }
+
+func (e *ValidationError) Error() string { return e.Err.Error() }
+func (e *ValidationError) Unwrap() error { return e.Err }
+
 // New opens (or initializes) the store at the given file path.
 func New(path string) (*Store, error) {
 	s := &Store{path: filepath.Clean(path)}
@@ -264,7 +270,8 @@ func (s *Store) Update(fn func(d *models.Data) error) error {
 }
 
 // Mutate applies fn to a working copy of the document, normalizes it, validates
-// the result and only then swaps it in and persists. Unlike Update, a failing
+// changed projects and document integrity, then swaps it in and persists.
+// Unchanged project-local errors do not block unrelated writes. Unlike Update, a failing
 // mutation (either fn returning an error or validation rejecting the result)
 // never leaves the in-memory document in a half-changed state, which makes it
 // the safe workhorse for the JSON API's write endpoints.
@@ -276,8 +283,8 @@ func (s *Store) Mutate(fn func(d *models.Data) error) error {
 		return err
 	}
 	normalize(&working)
-	if err := models.Validate(working); err != nil {
-		return err
+	if err := models.ValidateMutation(s.data, working); err != nil {
+		return &ValidationError{Err: err}
 	}
 	previous := s.data
 	s.data = working

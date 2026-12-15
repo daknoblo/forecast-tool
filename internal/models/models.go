@@ -395,6 +395,31 @@ func (d Data) CurrentFY() FiscalYearSettings {
 // used before persisting data that was edited directly as JSON, so bad input
 // is rejected instead of corrupting the store.
 func Validate(d Data) error {
+	return validate(d, nil)
+}
+
+// ValidateMutation preserves strict document integrity checks but tolerates
+// local validation errors in projects that are byte-for-byte unchanged.
+func ValidateMutation(before, after Data) error {
+	unchanged := make(map[Project]bool, len(before.Projects))
+	for _, p := range before.Projects {
+		unchanged[p] = true
+	}
+	return validate(after, unchanged)
+}
+
+// ProjectWarnings exposes pre-existing local project errors for repair in the UI.
+func ProjectWarnings(d Data) []string {
+	var warnings []string
+	for i, p := range d.Projects {
+		if err := validateProject(p, i); err != nil {
+			warnings = append(warnings, err.Error())
+		}
+	}
+	return warnings
+}
+
+func validate(d Data, unchanged map[Project]bool) error {
 	if d.Settings.Language != "" && !i18n.Valid(d.Settings.Language) {
 		return fmt.Errorf("Ungültige Sprache; erlaubt sind de und en")
 	}
@@ -460,41 +485,10 @@ func Validate(d Data) error {
 			}
 			assignments[key] = p.Name
 		}
-		if strings.TrimSpace(p.Name) == "" {
-			return fmt.Errorf("projects[%d] (%s): name darf nicht leer sein", i, p.ID)
-		}
-		if p.BudgetHours < 0 {
-			return fmt.Errorf("projects[%d] (%s): budgetHours darf nicht negativ sein", i, p.Name)
-		}
-		if len([]rune(p.AssignmentID)) > 100 {
-			return fmt.Errorf("projects[%d] (%s): assignmentId ist zu lang (max. 100 Zeichen)", i, p.Name)
-		}
-		if p.System != "" && p.System != VacationSystem {
-			return fmt.Errorf("projects[%d] (%s): system %q ist ungültig (nur %q erlaubt)", i, p.Name, p.System, VacationSystem)
-		}
-		if p.Color != "" && !IsHexColor(p.Color) {
-			return fmt.Errorf("projects[%d] (%s): color %q ist keine gültige Hex-Farbe (#rgb oder #rrggbb)", i, p.Name, p.Color)
-		}
-		if p.FiscalYear != 0 && !ValidYear(p.FiscalYear) {
-			return fmt.Errorf("projects[%d] (%s): fiscalYear %d liegt außerhalb von %d–%d", i, p.Name, p.FiscalYear, MinYear, MaxYear)
-		}
-		var ps, pe time.Time
-		if strings.TrimSpace(p.StartDate) != "" {
-			t, err := time.Parse("2006-01-02", p.StartDate)
-			if err != nil {
-				return fmt.Errorf("projects[%d] (%s): startDate %q ist kein gültiges Datum (YYYY-MM-DD)", i, p.Name, p.StartDate)
+		if !unchanged[p] {
+			if err := validateProject(p, i); err != nil {
+				return err
 			}
-			ps = t
-		}
-		if strings.TrimSpace(p.EndDate) != "" {
-			t, err := time.Parse("2006-01-02", p.EndDate)
-			if err != nil {
-				return fmt.Errorf("projects[%d] (%s): endDate %q ist kein gültiges Datum (YYYY-MM-DD)", i, p.Name, p.EndDate)
-			}
-			pe = t
-		}
-		if !ps.IsZero() && !pe.IsZero() && pe.Before(ps) {
-			return fmt.Errorf("projects[%d] (%s): endDate %q liegt vor startDate %q", i, p.Name, p.EndDate, p.StartDate)
 		}
 	}
 
@@ -529,6 +523,46 @@ func Validate(d Data) error {
 		if fy.StandardTaskHours < 0 {
 			return fmt.Errorf("fiscalYears[%d]: standardTaskHours darf nicht negativ sein", year)
 		}
+	}
+	return nil
+}
+
+func validateProject(p Project, i int) error {
+	if strings.TrimSpace(p.Name) == "" {
+		return fmt.Errorf("projects[%d] (%s): name darf nicht leer sein", i, p.ID)
+	}
+	if p.BudgetHours < 0 {
+		return fmt.Errorf("projects[%d] (%s): budgetHours darf nicht negativ sein", i, p.Name)
+	}
+	if len([]rune(p.AssignmentID)) > 100 {
+		return fmt.Errorf("projects[%d] (%s): assignmentId ist zu lang (max. 100 Zeichen)", i, p.Name)
+	}
+	if p.System != "" && p.System != VacationSystem {
+		return fmt.Errorf("projects[%d] (%s): system %q ist ungültig (nur %q erlaubt)", i, p.Name, p.System, VacationSystem)
+	}
+	if p.Color != "" && !IsHexColor(p.Color) {
+		return fmt.Errorf("projects[%d] (%s): color %q ist keine gültige Hex-Farbe (#rgb oder #rrggbb)", i, p.Name, p.Color)
+	}
+	if p.FiscalYear != 0 && !ValidYear(p.FiscalYear) {
+		return fmt.Errorf("projects[%d] (%s): fiscalYear %d liegt außerhalb von %d–%d", i, p.Name, p.FiscalYear, MinYear, MaxYear)
+	}
+	var ps, pe time.Time
+	if strings.TrimSpace(p.StartDate) != "" {
+		t, err := time.Parse("2006-01-02", p.StartDate)
+		if err != nil {
+			return fmt.Errorf("projects[%d] (%s): startDate %q ist kein gültiges Datum (YYYY-MM-DD)", i, p.Name, p.StartDate)
+		}
+		ps = t
+	}
+	if strings.TrimSpace(p.EndDate) != "" {
+		t, err := time.Parse("2006-01-02", p.EndDate)
+		if err != nil {
+			return fmt.Errorf("projects[%d] (%s): endDate %q ist kein gültiges Datum (YYYY-MM-DD)", i, p.Name, p.EndDate)
+		}
+		pe = t
+	}
+	if !ps.IsZero() && !pe.IsZero() && pe.Before(ps) {
+		return fmt.Errorf("projects[%d] (%s): endDate %q liegt vor startDate %q", i, p.Name, p.EndDate, p.StartDate)
 	}
 	return nil
 }

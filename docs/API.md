@@ -398,6 +398,14 @@ curl -X POST https://host/api/v1/entries/sync \
 
 ### `POST /api/v1/projects` — create
 
+Project writes validate new or changed projects. Existing local errors in
+**unchanged** projects do not block unrelated writes; their stored values are
+preserved. A changed project must be valid after the update, so repair invalid
+dates together when necessary. The Projects UI lists existing inconsistencies.
+Global integrity checks (unique project IDs and assignment IDs per fiscal year,
+valid entry references, settings and entries) remain enforced. Invalid writes
+are rejected atomically without partially changing memory or disk.
+
 The `id` is generated **server-side** and returned.
 
 | Field | Required | Default |

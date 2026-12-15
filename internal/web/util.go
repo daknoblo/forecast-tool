@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/daknoblo/forecast-tool/internal/models"
 )
@@ -46,20 +45,6 @@ func capLen(s string, n int) string {
 	r := []rune(s)
 	if len(r) > n {
 		return strings.TrimSpace(string(r[:n]))
-	}
-	return s
-}
-
-// validISODate returns s when it is a valid YYYY-MM-DD date, otherwise "". It
-// is used to reject malformed dates from crafted form posts (the date picker
-// itself only ever submits ISO dates or an empty string).
-func validISODate(s string) string {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return ""
-	}
-	if _, err := time.Parse("2006-01-02", s); err != nil {
-		return ""
 	}
 	return s
 }

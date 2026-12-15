@@ -5,6 +5,13 @@
 {{if .Private}}
 <p class="hint">{{t "Der"}} <strong>{{t "private Modus"}}</strong> {{t "ist aktiv: Die folgenden Projekte sind Beispieldaten und das Bearbeiten ist gesperrt. Schalte ihn oben rechts aus, um deine echten Projekte zu pflegen."}}</p>
 {{else}}
+{{if .ProjectWarnings}}
+<section class="card" role="alert">
+  <h2>{{t "Projektangaben prüfen"}}</h2>
+  <p>{{t "Es gibt ungültige Angaben in bestehenden Projekten (auch in anderen Fiskaljahren). Unveränderte Projektfehler blockieren andere Projekte nicht. Bitte korrigiere die betroffenen Angaben; Änderungen am betroffenen Projekt müssen gültig sein."}}</p>
+  <ul>{{range .ProjectWarnings}}<li>{{t .}}</li>{{end}}</ul>
+</section>
+{{end}}
 <section class="card">
   <h2>{{t "Neues Projekt"}}</h2>
   <form method="post" action="/projects" class="form-row">
