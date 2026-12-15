@@ -2,7 +2,7 @@
 
 ## Local development
 
-Use Go 1.27.4 or newer, as specified in [go.mod](../go.mod). The application uses
+Use Go 1.27.5 or newer, as specified in [go.mod](../go.mod). The application uses
 server-rendered Go templates and SVG; there is no frontend bundler.
 
 ```bash
