@@ -13,6 +13,17 @@ func TestChatProfiles(t *testing.T) {
 		{"o3-mini", "OpenAI", "Succeeded", "", nil, true, true},
 		{"gpt-5", "OpenAI", "Succeeded", "", nil, true, true},
 		{"gpt-5-chat", "OpenAI", "Succeeded", "", nil, true, false},
+		{"gpt-5.4", "OpenAI", "Succeeded", "", nil, true, true},
+		{"gpt-5.4-mini", "OpenAI", "Succeeded", "", nil, true, true},
+		{"gpt-5.5", "OpenAI", "Succeeded", "", nil, true, true},
+		{"gpt-5.6-sol", "OpenAI", "Succeeded", "", nil, true, true},
+		{"gpt-5.6-terra", "OpenAI", "Succeeded", "", nil, true, true},
+		{"gpt-5.6-luna", "OpenAI", "Succeeded", "", nil, true, true},
+		{"gpt-6-astra", "OpenAI", "Succeeded", "", nil, true, true},
+		{"gpt-6.2-astra", "OpenAI", "Succeeded", "", nil, true, true},
+		{"gpt-6.3-astra-2026-12-11", "OpenAI", "Succeeded", "", nil, true, true},
+		{"gpt-chat-latest", "OpenAI", "Succeeded", "", nil, true, false},
+		{"gpt-6.3-astra", "Anthropic", "Succeeded", "", nil, false, false},
 		{"model-router", "OpenAI", "Succeeded", "", nil, true, true},
 		{"gpt-future", "OpenAI", "Succeeded", "", nil, false, false},
 		{"gpt-future", "OpenAI", "Succeeded", "", map[string]string{"chatCompletions": "true"}, true, true},
@@ -42,7 +53,7 @@ func TestChatProfiles(t *testing.T) {
 	for _, model := range []string{"text-embedding-3-small", "gpt-image-1", "dall-e-3",
 		"gpt-4o-audio-preview", "gpt-4o-realtime-preview", "gpt-4o-transcribe", "whisper",
 		"tts-1", "sora", "gpt-5-pro", "o3-pro", "gpt-5-codex", "codex-mini",
-		"computer-use-preview", "claude-sonnet", "gpt-35-turbo-instruct", "gpt-responses-only"} {
+		"computer-use-preview", "gpt-6.3-astra-pro", "gpt-5.5-codex", "claude-sonnet", "gpt-35-turbo-instruct", "gpt-responses-only"} {
 		t.Run("excluded/"+model, func(t *testing.T) {
 			d := Deployment{ModelName: model, ModelFormat: "OpenAI", ProvisioningState: "Succeeded",
 				Capabilities: map[string]string{"chatCompletions": "true"}}
