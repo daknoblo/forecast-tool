@@ -564,7 +564,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		"AIKeyEnv":        aiAPIKeyEnv,
 		"AIKeySet":        trim(os.Getenv(aiAPIKeyEnv)) != "",
 		"AIKeyInStore":    trim(d.Settings.AI.APIKey) != "",
-		"Foundry":         s.foundrySettings(r, d.Settings.AI.Deployment),
+		"Foundry":         s.foundrySettings(r, d.Settings.AI),
 		"APIReadEnv":      api.ReadTokenEnv,
 		"APIReadSet":      trim(os.Getenv(api.ReadTokenEnv)) != "",
 		"APIWriteEnv":     api.WriteTokenEnv,

@@ -60,10 +60,11 @@ type Settings struct {
 // variable, not stored here. APIKey is retained only for backward-compatible
 // reading of old documents and is no longer written.
 type AISettings struct {
-	Endpoint   string `json:"endpoint"`         // manual base URL; overridden by Foundry discovery
-	APIKey     string `json:"apiKey,omitempty"` // deprecated: prefer FORECAST_AI_API_KEY env var
-	Deployment string `json:"deployment"`       // deployment / model-router name
-	APIVersion string `json:"apiVersion"`       // e.g. 2024-10-21
+	Endpoint   string `json:"endpoint"`          // manual base URL; overridden by Foundry discovery
+	APIKey     string `json:"apiKey,omitempty"`  // deprecated: prefer FORECAST_AI_API_KEY env var
+	Deployment string `json:"deployment"`        // deployment / model-router name
+	Account    string `json:"account,omitempty"` // Foundry account holding Deployment; empty for legacy selections
+	APIVersion string `json:"apiVersion"`        // e.g. 2024-10-21
 }
 
 // UtilizationSettings configures the booking traffic-light ("Ampel"). The four

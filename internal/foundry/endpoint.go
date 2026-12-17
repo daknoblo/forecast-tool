@@ -50,6 +50,15 @@ func validAccount(s string) bool {
 	return true
 }
 
+// sameGroup reports whether two valid account IDs share subscription and
+// resource group.
+func sameGroup(a, b string) bool {
+	if validateResourceID(a) != nil || validateResourceID(b) != nil {
+		return false
+	}
+	return strings.EqualFold(strings.Join(strings.Split(a, "/")[:5], "/"), strings.Join(strings.Split(b, "/")[:5], "/"))
+}
+
 func validateResourceID(id string) error {
 	p := strings.Split(id, "/")
 	if len(p) != 9 || p[0] != "" || !strings.EqualFold(p[1], "subscriptions") ||
@@ -129,6 +138,13 @@ func (c *Client) resourceURL(path string) string {
 }
 
 func (c *Client) paginationURL(current, raw string) (string, error) {
+	return c.paginationPathURL(current, raw, c.resourceID+"/deployments")
+}
+
+// paginationPathURL accepts a continuation only for the same ARM path as the
+// request that produced it, so the bearer token never reaches another host or
+// resource.
+func (c *Client) paginationPathURL(current, raw, path string) (string, error) {
 	invalid := errors.New("Der Azure-Seitenlink verweist nicht eindeutig auf die Bereitstellungen desselben Kontos.")
 	next, err := url.Parse(raw)
 	if err != nil || len(raw) > 16384 || raw != strings.TrimSpace(raw) ||
@@ -148,7 +164,7 @@ func (c *Client) paginationURL(current, raw string) (string, error) {
 	}
 	next = base.ResolveReference(next)
 	if !cleanURL(next) || !strings.EqualFold(next.Host, "management.azure.com") ||
-		!strings.EqualFold(next.Path, c.resourceID+"/deployments") {
+		!strings.EqualFold(next.Path, path) {
 		return "", invalid
 	}
 	query, err := url.ParseQuery(next.RawQuery)
@@ -162,7 +178,7 @@ func (c *Client) paginationURL(current, raw string) (string, error) {
 	}
 	query.Set("api-version", apiVersion)
 	next.Host = "management.azure.com"
-	next.Path = c.resourceID + "/deployments"
+	next.Path = path
 	next.RawQuery = query.Encode()
 	return next.String(), nil
 }

@@ -25,7 +25,7 @@ type mockFoundry struct {
 	auth     int
 }
 
-func (m *mockFoundry) Refresh(context.Context) (foundry.Snapshot, error) {
+func (m *mockFoundry) RefreshGroup(context.Context) (foundry.Snapshot, error) {
 	m.refresh++
 	return m.snapshot, m.err
 }
@@ -144,7 +144,7 @@ func TestSettingsFoundryPresentation(t *testing.T) {
 					}
 				}
 			}
-			if tc.private && (strings.Contains(body, "<td>Client-Secret</td>") || srv.foundrySettings(req, "").SecretSet) {
+			if tc.private && (strings.Contains(body, "<td>Client-Secret</td>") || srv.foundrySettings(req, models.AISettings{}).SecretSet) {
 				t.Fatal("private mode exposed secret presence")
 			}
 		})

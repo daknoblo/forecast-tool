@@ -148,16 +148,23 @@
       <td>{{t "Erkannter Endpoint"}}</td>
       <td><code>{{if .Foundry.Endpoint}}{{.Foundry.Endpoint}}{{else}}{{t "Nicht verfügbar"}}{{end}}</code></td>
     </tr>
+    {{range .Foundry.Accounts}}
+    <tr>
+      <td>{{t "Foundry-Konto"}} {{.Name}}{{if .Location}} ({{.Location}}){{end}}</td>
+      <td><code>{{.Endpoint}}</code></td>
+    </tr>
+    {{end}}
   </table>
   {{if .Foundry.Error}}<p class="save-status error" role="alert">{{t .Foundry.Error}}</p>{{end}}
+  {{range .Foundry.Warnings}}<p class="hint" role="status">{{if .Account}}{{.Account}}: {{end}}{{t .Message}}{{if .Cause}} ({{t .Cause}}){{end}}</p>{{end}}
   <form method="post" action="/settings" class="form-stack foundry-form" data-autosave>
     <input type="hidden" name="section" value="ai">
     <div class="form-row foundry-controls">
       <label>{{t "Chat-Deployment"}}
         <select name="aiDeployment" data-reload{{if .Foundry.Error}} disabled{{end}}>
           <option value="">{{t "– Deployment auswählen –"}}</option>
-          {{if and .Settings.AI.Deployment (not .Foundry.SelectedPresent)}}<option value="{{.Settings.AI.Deployment}}" selected disabled>{{.Settings.AI.Deployment}} {{t "· nicht verfügbar"}}</option>{{end}}
-          {{range .Foundry.Deployments}}<option value="{{.Name}}"{{if eq .Name $.Settings.AI.Deployment}} selected{{end}}>{{t .Name}} · {{.ModelName}}</option>{{end}}
+          {{if and .Settings.AI.Deployment (not .Foundry.SelectedPresent)}}<option value="{{.Settings.AI.Deployment}}" selected disabled>{{.Settings.AI.Deployment}}{{if .Settings.AI.Account}} · {{.Settings.AI.Account}}{{end}} {{t "· nicht verfügbar"}}</option>{{end}}
+          {{range .Foundry.Deployments}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{t .Name}}{{if .Account}} · {{.Account}}{{end}} · {{.ModelName}}</option>{{end}}
         </select>
       </label>
       <button type="submit" class="btn" form="foundry-refresh">{{t "Deployments neu laden"}}</button>

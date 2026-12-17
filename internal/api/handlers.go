@@ -565,6 +565,7 @@ type utilInput struct {
 type aiInput struct {
 	Endpoint   *string `json:"endpoint"`
 	Deployment *string `json:"deployment"`
+	Account    *string `json:"account"`
 	APIVersion *string `json:"apiVersion"`
 }
 
@@ -655,6 +656,11 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			}
 			if a.Deployment != nil {
 				d.Settings.AI.Deployment = strings.TrimSpace(*a.Deployment)
+				// A new deployment without an account is resolved by name.
+				d.Settings.AI.Account = ""
+			}
+			if a.Account != nil {
+				d.Settings.AI.Account = strings.TrimSpace(*a.Account)
 			}
 			if a.APIVersion != nil {
 				d.Settings.AI.APIVersion = strings.TrimSpace(*a.APIVersion)

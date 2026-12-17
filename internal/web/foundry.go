@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"github.com/daknoblo/forecast-tool/internal/i18n"
 	"net/http"
@@ -22,7 +23,7 @@ const (
 )
 
 type foundrySource interface {
-	Refresh(context.Context) (foundry.Snapshot, error)
+	RefreshGroup(context.Context) (foundry.Snapshot, error)
 	Authorize(*http.Request) error
 }
 
@@ -75,7 +76,7 @@ func (f *foundryState) catalog(ctx context.Context, force bool) (foundry.Snapsho
 	if !force && !f.lastAttempt.IsZero() && time.Since(f.lastAttempt) < ttl {
 		return f.snapshot, f.refreshErr
 	}
-	f.snapshot, f.refreshErr = f.source.Refresh(ctx)
+	f.snapshot, f.refreshErr = f.source.RefreshGroup(ctx)
 	f.lastAttempt = time.Now()
 	if f.refreshErr != nil {
 		f.snapshot = foundry.Snapshot{}
@@ -87,10 +88,28 @@ type foundryView struct {
 	Enabled, SelectedPresent, SecretSet      bool
 	ResourceID, TenantID, ClientID, Endpoint string
 	Error, RefreshedAt                       string
-	Deployments                              []foundry.Deployment
+	Accounts                                 []foundryAccountView // accounts besides the anchor
+	Deployments                              []foundryOption
+	Warnings                                 []foundry.Warning
 }
 
-func (s *Server) foundrySettings(r *http.Request, selected string) foundryView {
+type foundryAccountView struct{ Name, Location, Endpoint string }
+
+// foundryOption is one selectable chat deployment. Value identifies it by
+// account and deployment name, because names repeat across accounts.
+type foundryOption struct {
+	Value, Name, Account, ModelName string
+	Selected                        bool
+}
+
+func optionValue(account, name string) string {
+	if account == "" {
+		return name
+	}
+	return account + "/" + name
+}
+
+func (s *Server) foundrySettings(r *http.Request, selected models.AISettings) foundryView {
 	if s.foundry == nil || !s.foundry.enabled {
 		return foundryView{}
 	}
@@ -107,13 +126,25 @@ func (s *Server) foundrySettings(r *http.Request, selected string) foundryView {
 		return view
 	}
 	view.Endpoint = catalog.Endpoint
+	view.Warnings = catalog.Warnings
 	view.RefreshedAt = i18n.Date(s.requestLanguage(r), catalog.RefreshedAt) + catalog.RefreshedAt.Format(" 15:04 UTC")
-	for _, deployment := range catalog.Deployments {
-		if deployment.SupportsChat() {
-			view.Deployments = append(view.Deployments, deployment)
-			if deployment.Name == selected {
-				view.SelectedPresent = true
+	current, _, lookupErr := catalog.Lookup(trim(selected.Account), trim(selected.Deployment))
+	for index, account := range catalog.All() {
+		if index > 0 {
+			view.Accounts = append(view.Accounts, foundryAccountView{Name: account.Name(), Location: account.Location, Endpoint: account.Endpoint})
+		}
+		for _, deployment := range account.Deployments {
+			if !deployment.SupportsChat() {
+				continue
 			}
+			option := foundryOption{
+				Value: optionValue(account.Name(), deployment.Name), Name: deployment.Name,
+				Account: account.Name(), ModelName: deployment.ModelName,
+			}
+			if lookupErr == nil && account.ResourceID == current.ResourceID && deployment.Name == trim(selected.Deployment) {
+				option.Selected, view.SelectedPresent = true, true
+			}
+			view.Deployments = append(view.Deployments, option)
 		}
 	}
 	return view
@@ -132,12 +163,16 @@ func (s *Server) aiConfig(ctx context.Context, settings models.AISettings) (ai.C
 		if err != nil {
 			return ai.Config{}, err
 		}
-		deployment, exists := catalog.Find(settings.Deployment)
-		if !exists || !deployment.SupportsChat() {
+		account, deployment, lookupErr := catalog.Lookup(trim(settings.Account), trim(settings.Deployment))
+		if errors.Is(lookupErr, foundry.ErrDeploymentAmbiguous) {
+			return ai.Config{}, fmt.Errorf("Der Deployment-Name kommt in mehreren Foundry-Konten vor. Wähle das Chat-Deployment in den Einstellungen erneut aus")
+		}
+		if lookupErr != nil || !deployment.SupportsChat() {
 			return ai.Config{}, fmt.Errorf("Wähle in den Einstellungen ein verfügbares Foundry-Chat-Deployment aus")
 		}
+		// The request goes to the endpoint of the account that holds the deployment.
 		return ai.Config{
-			Endpoint: catalog.Endpoint, Deployment: deployment.Name, Reasoning: deployment.Reasoning,
+			Endpoint: account.Endpoint, Deployment: deployment.Name, Reasoning: deployment.Reasoning,
 			Authorize: s.foundry.source.Authorize,
 		}, nil
 	}
@@ -170,7 +205,14 @@ func (s *Server) handleAISettingsSave(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, s.translate(r, "Im privaten Modus sind Änderungen an der KI-Anbindung gesperrt."), http.StatusForbidden)
 		return
 	}
-	deployment := trim(r.FormValue("aiDeployment"))
+	deployment, account := trim(r.FormValue("aiDeployment")), ""
+	if i := strings.IndexByte(deployment, '/'); i >= 0 && s.foundry != nil && s.foundry.enabled {
+		account, deployment = deployment[:i], deployment[i+1:]
+	}
+	if len(account) > 64 || strings.ContainsAny(account, "/\\?#%") {
+		http.Error(w, s.translate(r, "Ungültiger KI-Deployment-Name."), http.StatusBadRequest)
+		return
+	}
 	if len(deployment) > 100 || strings.ContainsAny(deployment, "/\\?#%") || deployment == "." || deployment == ".." {
 		http.Error(w, s.translate(r, "Ungültiger KI-Deployment-Name."), http.StatusBadRequest)
 		return
@@ -184,11 +226,18 @@ func (s *Server) handleAISettingsSave(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, s.translate(r, err.Error()), http.StatusServiceUnavailable)
 				return
 			}
-			selected, ok := catalog.Find(deployment)
-			if !ok || !selected.SupportsChat() {
+			owner, selected, lookupErr := catalog.Lookup(account, deployment)
+			if errors.Is(lookupErr, foundry.ErrDeploymentAmbiguous) {
+				http.Error(w, s.translate(r, "Der Deployment-Name kommt in mehreren Foundry-Konten vor. Wähle das Deployment mit Konto aus."), http.StatusBadRequest)
+				return
+			}
+			if lookupErr != nil || !selected.SupportsChat() {
 				http.Error(w, s.translate(r, "Das ausgewählte Foundry-Deployment ist nicht für Chat verfügbar."), http.StatusBadRequest)
 				return
 			}
+			account = owner.Name()
+		} else {
+			account = ""
 		}
 	} else {
 		if len(endpoint) > 4096 || len(version) > 100 {
@@ -207,7 +256,7 @@ func (s *Server) handleAISettingsSave(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := s.store.Mutate(func(d *models.Data) error {
-		d.Settings.AI.Deployment = deployment
+		d.Settings.AI.Deployment, d.Settings.AI.Account = deployment, account
 		d.Settings.AI.APIKey = ""
 		if !identity {
 			d.Settings.AI.Endpoint, d.Settings.AI.APIVersion = endpoint, version
