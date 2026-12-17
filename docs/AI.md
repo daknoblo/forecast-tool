@@ -31,6 +31,11 @@ Under **Settings → AI endpoint**, select a discovered chat deployment.
 **Reload deployments** refreshes the catalog; otherwise it is cached for five
 minutes. The selected deployment auto-saves.
 
+Known chat models include GPT-4.x, GPT-5.x (up to GPT-5.6 Sol/Terra/Luna),
+GPT-6 / 6.2 / 6.3 Astra and the o-series. Reasoning models (GPT-5 and later,
+o-series) are called with `max_completion_tokens` and without a temperature;
+Pro, Codex, batch, audio and image models are excluded.
+
 Any non-empty Foundry variable enables identity mode. Incomplete configuration,
 discovery failures and authentication errors do **not** fall back to an API key
 or a manually configured endpoint. Tokens and discovery catalogs are not saved
