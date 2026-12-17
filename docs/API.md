@@ -232,9 +232,11 @@ the observation above in the same week returns:
 Returns the complete document (`settings`, `fiscalYears`, `projects`,
 `entries`, and optional `savedMonthPlans`/`forecastAccuracy`). The AI API key is always redacted. Foundry identity, client secrets
 and discovered catalogs are environment/runtime configuration, not part of this
-document. In Foundry mode `settings.ai.deployment` selects a discovered chat
-deployment; the manual endpoint and API version are ignored for inference.
-Unknown or incompatible deployments cannot be used for chat.
+document. In Foundry mode `settings.ai.deployment` and `settings.ai.account` (the account
+name) select a discovered chat deployment; the manual endpoint and API version
+are ignored for inference. An empty account (older data) is resolved to the
+configured account, otherwise to the only account that has this deployment
+name. Unknown or incompatible deployments cannot be used for chat.
 
 ```bash
 curl -H "Authorization: Bearer $READ" https://host/api/v1/data
@@ -457,7 +459,7 @@ Partial update. Fields: `language` (`de` or `en`, default `de`),
 `BY`), `weeklyTargetHours`, `fiscalYearStartMonth` (1–12), `dashboardRange`
 (`1w`, `2w`, `4w`, `2m`, `3m`, `6m`, `fy`; default `4w`), `monthPlanningPrompt`,
 `monthPlanningSystemPrompt`, `utilization`
-(traffic-light thresholds/labels) and `ai` (`endpoint`/`deployment`/`apiVersion`
+(traffic-light thresholds/labels) and `ai` (`endpoint`/`deployment`/`account`/`apiVersion`
 — **no** key). Invalid values → `400`.
 
 `language` is persisted globally and survives reloads and restarts. Omission

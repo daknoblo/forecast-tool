@@ -23,11 +23,35 @@ Set all four variables in `.env` and apply them with `docker compose up -d`:
 | `AZURE_CLIENT_ID` | Application/client ID |
 | `AZURE_CLIENT_SECRET` | Application client secret |
 
-Use the **account resource ID**, not a Foundry project URL. Grant the identity
-account/deployment read access and inference permissions for the chosen models.
+Use the **account resource ID**, not a Foundry project URL. It is the anchor:
+besides that account, the tool lists **all Azure OpenAI and AI Services accounts
+of the same resource group** (Cognitive Services accounts of other kinds, such
+as Document Intelligence, are ignored). Chat deployments are therefore found
+even if they live in a neighboring account or another region, and deployments
+added later work without reconfiguration. No additional variable is needed.
 Only Azure public cloud is supported.
 
-Under **Settings → AI endpoint**, select a discovered chat deployment.
+Required roles for the service principal:
+
+| Role | Scope | Purpose |
+|------|-------|---------|
+| Reader | the resource group | list the accounts of the group and read their endpoints and deployments |
+| Cognitive Services OpenAI User | every account used for chat | inference |
+
+Without *Reader* on the resource group only the configured (anchor) account is
+used and Settings show a warning. If a single account cannot be read, the
+other accounts and the last known data of that account stay usable; the
+warning names the account. Discovery reads at most four accounts in parallel,
+retries transient errors and follows paging links only within the same ARM
+path, so the bearer token never reaches another host.
+
+Under **Settings → AI endpoint**, select a discovered chat deployment; each
+entry names its account (for example `gpt-6.3-astra · ddf6-foundry-pl`), since
+the same deployment name can exist in several accounts. The selection stores
+the account name and the deployment name. **The request goes to the endpoint of
+the account that holds the selected deployment**, with the Cognitive Services
+token scope. Selections saved without an account (older data) resolve to the
+configured account, otherwise to the only account with that name.
 **Reload deployments** refreshes the catalog; otherwise it is cached for five
 minutes. The selected deployment auto-saves.
 

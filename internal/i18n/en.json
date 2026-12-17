@@ -748,5 +748,13 @@
   "Ungültiges Formular.": "Invalid form.",
   "Die Seite konnte nicht dargestellt werden.": "The page could not be rendered.",
   "Der Export ist fehlgeschlagen.": "Export failed.",
-  "Anfrage von einer anderen Website abgelehnt.": "Cross-site request rejected."
+  "Anfrage von einer anderen Website abgelehnt.": "Cross-site request rejected.",
+  "Foundry-Konto": "Foundry account",
+  "Der Deployment-Name kommt in mehreren Foundry-Konten vor. Wähle das Deployment mit Konto aus.": "The deployment name exists in several Foundry accounts. Select the deployment together with its account.",
+  "Der Deployment-Name kommt in mehreren Foundry-Konten vor. Wähle das Chat-Deployment in den Einstellungen erneut aus": "The deployment name exists in several Foundry accounts. Select the chat deployment again in Settings",
+  "Die Konten der Ressourcengruppe konnten nicht ermittelt werden; es werden nur das konfigurierte Konto und zuletzt bekannte Daten verwendet. Dafür ist die Rolle „Reader“ auf der Ressourcengruppe erforderlich.": "The accounts of the resource group could not be discovered; only the configured account and the last known data are used. This requires the “Reader” role on the resource group.",
+  "Das Konto konnte nicht gelesen werden; zuletzt bekannte Daten werden weiterverwendet.": "The account could not be read; the last known data continues to be used.",
+  "Das Konto konnte nicht gelesen werden und wird übersprungen.": "The account could not be read and is skipped.",
+  "Das Foundry-Deployment wurde nicht gefunden.": "The Foundry deployment was not found.",
+  "Der Deployment-Name ist in mehreren Foundry-Konten vorhanden.": "The deployment name exists in several Foundry accounts."
 }

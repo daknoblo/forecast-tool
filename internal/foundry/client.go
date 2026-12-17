@@ -9,10 +9,13 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/cloud"
@@ -30,6 +33,9 @@ const (
 	maxCatalogBytes  = 16 << 20
 	maxPages         = 100
 	maxDeployments   = 10000
+	maxRetries       = 2
+	maxRetryDelay    = 10 * time.Second
+	accountTimeout   = 30 * time.Second
 )
 
 // Client retains one SDK credential (and its token cache). Do not copy a Client.
@@ -39,9 +45,21 @@ type Client struct {
 	httpClient *http.Client
 	timeout    time.Duration
 
-	mu         sync.RWMutex
+	// retries and retryDelay bound repeated ARM reads after transient
+	// failures; the zero value disables retries. accountTimeout bounds each
+	// account of a group refresh (zero: only the overall timeout applies).
+	retries        int
+	retryDelay     time.Duration
+	accountTimeout time.Duration
+
+	mu sync.RWMutex
+	// endpoint is the verified anchor destination; others holds the verified
+	// destinations of the remaining accounts in the resource group.
 	endpoint   string
+	others     map[string]bool
+	last       Snapshot
 	generation uint64
+	seq        uint64
 }
 
 func New(identity Identity) (*Client, error) {
@@ -58,7 +76,8 @@ func New(identity Identity) (*Client, error) {
 	if err != nil {
 		return nil, errors.New("Die Azure-Clientgeheimnis-Identitaet ist ungueltig.")
 	}
-	return &Client{resourceID: id, credential: credential, httpClient: httpClient, timeout: discoveryTimeout}, nil
+	return &Client{resourceID: id, credential: credential, httpClient: httpClient, timeout: discoveryTimeout,
+		retries: maxRetries, retryDelay: 500 * time.Millisecond, accountTimeout: accountTimeout}, nil
 }
 
 func newCredential(tenant, client, secret string, transport policy.Transporter) (*azidentity.ClientSecretCredential, error) {
@@ -125,42 +144,62 @@ func (t *identityTransport) Do(req *http.Request) (*http.Response, error) {
 	return resp, nil
 }
 
-// Refresh invalidates earlier discovery immediately, even if refresh fails.
-// A concurrent newer refresh supersedes this call rather than restoring stale trust.
+// Refresh reads only the configured anchor account and invalidates earlier
+// discovery immediately, even if refresh fails. A concurrent newer refresh
+// supersedes this call rather than restoring stale trust. RefreshGroup is the
+// resource-group-wide variant.
 func (c *Client) Refresh(ctx context.Context) (Snapshot, error) {
 	if c == nil {
 		return Snapshot{}, errors.New("Der Azure-Client ist nicht initialisiert.")
 	}
 	c.mu.Lock()
+	c.seq++
+	seq := c.seq
 	c.generation++
-	generation := c.generation
-	c.endpoint = ""
+	c.endpoint, c.others = "", nil
 	c.mu.Unlock()
 	if ctx == nil || c.credential == nil || c.httpClient == nil {
 		return Snapshot{}, errors.New("Azure-Ermittlung erfordert einen initialisierten Client und Kontext.")
 	}
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
+	snapshot, err := c.refreshAccount(ctx, c.resourceID)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.seq != seq {
+		return Snapshot{}, errors.New("Die Azure-Ermittlung wurde durch eine neuere Aktualisierung ersetzt.")
+	}
+	c.endpoint = snapshot.Endpoint
+	return snapshot, nil
+}
+
+// refreshAccount reads one account and its chat deployments without changing
+// the client's verified destinations.
+func (c *Client) refreshAccount(ctx context.Context, resourceID string) (Snapshot, error) {
 	budget := int64(maxCatalogBytes)
 	var account struct {
 		ID         string            `json:"id"`
+		Location   string            `json:"location"`
 		Properties accountProperties `json:"properties"`
 	}
-	if err := c.getJSON(ctx, c.resourceURL(c.resourceID), &account, &budget); err != nil {
+	if err := c.getJSON(ctx, c.resourceURL(resourceID), &account, &budget); err != nil {
 		return Snapshot{}, err
 	}
-	if !strings.EqualFold(account.ID, c.resourceID) {
+	if !strings.EqualFold(account.ID, resourceID) {
 		return Snapshot{}, errors.New("Die Azure-Antwort gehoert nicht zur konfigurierten Ressourcen-ID.")
 	}
-	parts := strings.Split(c.resourceID, "/")
-	endpoint, err := selectEndpoint(account.Properties, parts[len(parts)-1])
+	endpoint, err := selectEndpoint(account.Properties, AccountName(resourceID))
 	if err != nil {
 		return Snapshot{}, err
 	}
 	deployments := make([]Deployment, 0)
 	seenPages, seenNames := make(map[string]bool), make(map[string]bool)
 	total := 0
-	next := c.resourceURL(c.resourceID + "/deployments")
+	deploymentsPath := resourceID + "/deployments"
+	next := c.resourceURL(deploymentsPath)
 	for page := 0; next != ""; page++ {
 		if page >= maxPages || seenPages[next] {
 			return Snapshot{}, errors.New("Die Azure-Bereitstellungsliste ist zu lang oder enthaelt wiederholte Seiten.")
@@ -183,7 +222,7 @@ func (c *Client) Refresh(ctx context.Context) (Snapshot, error) {
 		for _, raw := range *response.Value {
 			nameKey := strings.ToLower(raw.Name)
 			if !validSegment(raw.Name) || seenNames[nameKey] ||
-				!strings.EqualFold(raw.ID, c.resourceID+"/deployments/"+raw.Name) {
+				!strings.EqualFold(raw.ID, deploymentsPath+"/"+raw.Name) {
 				return Snapshot{}, errors.New("Die Azure-Bereitstellung hat eine ungueltige, fremde oder doppelte ID.")
 			}
 			seenNames[nameKey] = true
@@ -200,7 +239,7 @@ func (c *Client) Refresh(ctx context.Context) (Snapshot, error) {
 		if response.NextLink == "" {
 			next = ""
 		} else {
-			next, err = c.paginationURL(next, response.NextLink)
+			next, err = c.paginationPathURL(next, response.NextLink, deploymentsPath)
 			if err != nil {
 				return Snapshot{}, err
 			}
@@ -210,13 +249,16 @@ func (c *Client) Refresh(ctx context.Context) (Snapshot, error) {
 		return Snapshot{}, safeError(ctx, err, "Azure-Ermittlung")
 	}
 	sort.Slice(deployments, func(i, j int) bool { return deployments[i].Name < deployments[j].Name })
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.generation != generation {
-		return Snapshot{}, errors.New("Die Azure-Ermittlung wurde durch eine neuere Aktualisierung ersetzt.")
+	return Snapshot{ResourceID: resourceID, Location: displayLocation(account.Location), Endpoint: endpoint,
+		Deployments: deployments, RefreshedAt: time.Now().UTC()}, nil
+}
+
+func displayLocation(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) > 64 || strings.ContainsFunc(s, unicode.IsControl) {
+		return ""
 	}
-	c.endpoint = endpoint
-	return Snapshot{ResourceID: c.resourceID, Endpoint: endpoint, Deployments: deployments, RefreshedAt: time.Now().UTC()}, nil
+	return s
 }
 
 type armDeployment struct {
@@ -255,10 +297,10 @@ func (c *Client) Authorize(req *http.Request) error {
 		return errors.New("Der Azure-Client ist nicht initialisiert.")
 	}
 	c.mu.RLock()
-	endpoint, generation := c.endpoint, c.generation
+	generation := c.generation
+	endpoint, verified := c.verifiedLocked(req.URL)
 	c.mu.RUnlock()
-	if endpoint == "" || !cleanURL(req.URL) || req.URL.RawQuery != "" ||
-		req.URL.String() != endpoint+"/chat/completions" ||
+	if !verified || !cleanURL(req.URL) || req.URL.RawQuery != "" ||
 		(req.Host != "" && req.Host != req.URL.Host) ||
 		req.Method != http.MethodPost || req.RequestURI != "" {
 		return errors.New("Das Azure-Chat-Ziel ist nicht durch eine erfolgreiche Ermittlung verifiziert.")
@@ -269,11 +311,29 @@ func (c *Client) Authorize(req *http.Request) error {
 	}
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	if c.generation != generation || c.endpoint != endpoint {
+	if c.generation != generation || (c.endpoint != endpoint && !c.others[endpoint]) {
 		return errors.New("Die Azure-Ermittlung hat sich waehrend der Autorisierung geaendert.")
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	return nil
+}
+
+// verifiedLocked returns the verified account endpoint whose chat-completions
+// URL is exactly u. The caller must hold c.mu.
+func (c *Client) verifiedLocked(u *url.URL) (string, bool) {
+	if u == nil {
+		return "", false
+	}
+	target := u.String()
+	if c.endpoint != "" && target == c.endpoint+"/chat/completions" {
+		return c.endpoint, true
+	}
+	for endpoint := range c.others {
+		if target == endpoint+"/chat/completions" {
+			return endpoint, true
+		}
+	}
+	return "", false
 }
 
 func (c *Client) token(ctx context.Context, scope string) (string, error) {
@@ -295,7 +355,69 @@ func (c *Client) token(ctx context.Context, scope string) (string, error) {
 	return token.Token, nil
 }
 
+type statusError struct {
+	code  int
+	retry http.Header
+}
+
+func (e statusError) Error() string {
+	return fmt.Sprintf("Die Azure-Abfrage ist fehlgeschlagen (HTTP %d).", e.code)
+}
+
+func transientStatus(code int) bool {
+	switch code {
+	case http.StatusRequestTimeout, http.StatusTooManyRequests, http.StatusInternalServerError,
+		http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return true
+	}
+	return false
+}
+
+// getJSON repeats a read after transient failures (timeouts, 408/429/5xx).
+// Every attempt targets the same URL and obtains the token again.
 func (c *Client) getJSON(ctx context.Context, endpoint string, target any, budget *int64) error {
+	for attempt := 0; ; attempt++ {
+		err := c.getJSONOnce(ctx, endpoint, target, budget)
+		if err == nil || attempt >= c.retries || ctx.Err() != nil {
+			return err
+		}
+		var status statusError
+		if errors.As(err, &status) {
+			if !transientStatus(status.code) {
+				return err
+			}
+		} else if !errors.Is(err, errTransient) {
+			return err
+		}
+		delay := c.retryDelay << attempt
+		if seconds, perr := strconv.Atoi(status.retry.Get("Retry-After")); perr == nil && seconds >= 0 {
+			delay = time.Duration(seconds) * time.Second
+		}
+		if delay > maxRetryDelay {
+			return err
+		}
+		if deadline, ok := ctx.Deadline(); ok && delay >= time.Until(deadline) {
+			return err
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return safeError(ctx, ctx.Err(), "Azure-Abfrage")
+		case <-timer.C:
+		}
+	}
+}
+
+// errTransient marks a request failure that is worth repeating.
+var errTransient = errors.New("transient")
+
+type transientError struct{ msg string }
+
+func (e transientError) Error() string        { return e.msg }
+func (e transientError) Is(target error) bool { return target == errTransient }
+
+func (c *Client) getJSONOnce(ctx context.Context, endpoint string, target any, budget *int64) error {
 	token, err := c.token(ctx, armScope)
 	if err != nil {
 		return err
@@ -310,11 +432,15 @@ func (c *Client) getJSON(ctx context.Context, endpoint string, target any, budge
 	client.CheckRedirect = refuseRedirect
 	resp, err := client.Do(req)
 	if err != nil {
-		return safeError(ctx, err, "Azure-Abfrage")
+		safe := safeError(ctx, err, "Azure-Abfrage")
+		if ctx.Err() != nil {
+			return safe
+		}
+		return transientError{msg: safe.Error()}
 	}
 	if resp.StatusCode != http.StatusOK {
 		_ = resp.Body.Close()
-		return fmt.Errorf("Die Azure-Abfrage ist fehlgeschlagen (HTTP %d).", resp.StatusCode)
+		return statusError{code: resp.StatusCode, retry: resp.Header}
 	}
 	body, err := readResponse(ctx, resp, *budget)
 	if err != nil {

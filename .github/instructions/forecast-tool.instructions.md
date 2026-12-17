@@ -966,7 +966,21 @@ collects every requirement stated so far as the binding reference.
   required. Secrets stay in environment variables; never fall back to a key if
   identity mode is incomplete or fails. The new `internal/foundry` package uses
   the Azure identity SDK, verified ARM account/deployment discovery and bounded,
-  same-account pagination; bearer inference goes only to the verified v1 URL.
+  same-ARM-path pagination; bearer inference goes only to a verified v1 URL.
+- **Resource-group discovery:** `AZURE_RESOURCE_ID` is the anchor.
+  `Client.RefreshGroup` additionally lists the group's OpenAI/AI Services
+  accounts (ARM "Accounts – List By Resource Group"; other kinds are ignored)
+  and reads each account's own endpoint and chat deployments (max. 4 in
+  parallel, per-account time limit, retries on transient errors). Failures never
+  abort the whole refresh: no Reader on the group → anchor only plus a warning;
+  a failing account keeps its last good data (or is skipped) with a warning
+  (`Snapshot.Warnings`). Deployments are identified by account name + deployment
+  name (`AISettings.Account` + `Deployment`; `Snapshot.Lookup`); legacy
+  selections without an account resolve to the anchor, otherwise to a unique
+  name. The chat call goes to the endpoint of the account holding the
+  deployment, and `Authorize` signs every verified account endpoint only.
+  Service principal: Reader on the resource group + "Cognitive Services OpenAI
+  User" on each used account.
 - Settings show the discovered endpoint and supported chat deployment dropdown;
   discovered identity values use the same compact `kv tokens` table as API
   access (label, grey-backed value/status), not separate panels or an extra
@@ -979,8 +993,9 @@ collects every requirement stated so far as the binding reference.
   Deployment selection and the refresh button share a wrapping row.
   `POST /settings/ai/refresh` refreshes the five-minute runtime catalog cache.
   Private mode blocks discovery and refresh. Only the deployment selection is
-  persisted, using the existing field. Manual endpoint configuration is retained
-  but ignored in identity mode. Discovery failures discard the cached catalog.
+  persisted (account + deployment). Manual endpoint configuration is retained
+  but ignored in identity mode. A total discovery failure discards the cached
+  catalog; partial failures keep the last good data and show warnings.
 - Settings forms keep auto-save but hide idle and successful save hints.
   In-progress and failed saves remain visible through the shared auto-save
   status handler; other pages retain their existing status pills.

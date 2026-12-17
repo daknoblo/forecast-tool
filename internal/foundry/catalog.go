@@ -4,6 +4,7 @@
 package foundry
 
 import (
+	"errors"
 	"strings"
 	"time"
 )
@@ -15,11 +16,25 @@ type Identity struct {
 	ClientSecret string `json:"-"`
 }
 
+// Snapshot describes one account. A group snapshot is the anchor account (the
+// configured AZURE_RESOURCE_ID) whose Accounts hold the other OpenAI and
+// AI Services accounts of the same resource group.
 type Snapshot struct {
 	ResourceID  string
+	Location    string
 	Endpoint    string
 	Deployments []Deployment
 	RefreshedAt time.Time
+	Accounts    []Snapshot
+	Warnings    []Warning
+}
+
+// Warning reports a partial discovery problem. Message and Cause are German
+// source messages for translation at the presentation boundary.
+type Warning struct {
+	Account string
+	Message string
+	Cause   string
 }
 
 type Deployment struct {
@@ -31,6 +46,53 @@ type Deployment struct {
 	ModelVersion      string
 	SKU               string
 	Capabilities      map[string]string
+}
+
+// Name is the account name, the last segment of the resource ID.
+func (s Snapshot) Name() string { return AccountName(s.ResourceID) }
+
+// AccountName returns the account name of a Cognitive Services resource ID.
+func AccountName(resourceID string) string {
+	return resourceID[strings.LastIndex(resourceID, "/")+1:]
+}
+
+// All lists the anchor account followed by the other accounts of the group.
+func (s Snapshot) All() []Snapshot {
+	anchor := s
+	anchor.Accounts, anchor.Warnings = nil, nil
+	return append([]Snapshot{anchor}, s.Accounts...)
+}
+
+var (
+	ErrDeploymentNotFound  = errors.New("Das Foundry-Deployment wurde nicht gefunden.")
+	ErrDeploymentAmbiguous = errors.New("Der Deployment-Name ist in mehreren Foundry-Konten vorhanden.")
+)
+
+// Lookup identifies a deployment by account name and deployment name. Without
+// an account (legacy selections) the anchor account wins, otherwise the name
+// must be unique across the group.
+func (s Snapshot) Lookup(account, name string) (Snapshot, Deployment, error) {
+	all := s.All()
+	var found []Snapshot
+	var match Deployment
+	for _, candidate := range all {
+		if account != "" && !strings.EqualFold(candidate.Name(), account) {
+			continue
+		}
+		if d, ok := candidate.Find(name); ok {
+			if account == "" && len(found) == 0 && candidate.ResourceID == s.ResourceID {
+				return candidate, d, nil
+			}
+			found, match = append(found, candidate), d
+		}
+	}
+	switch len(found) {
+	case 0:
+		return Snapshot{}, Deployment{}, ErrDeploymentNotFound
+	case 1:
+		return found[0], match, nil
+	}
+	return Snapshot{}, Deployment{}, ErrDeploymentAmbiguous
 }
 
 func (s Snapshot) Find(name string) (Deployment, bool) {
