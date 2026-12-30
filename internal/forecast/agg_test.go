@@ -703,37 +703,62 @@ func TestGoalHolidaysExcludedAndCapacity(t *testing.T) {
 
 func TestForecastActualSplitByDate(t *testing.T) {
 	// Hours are classified as booked or forecast purely by date: days before
-	// today are booked ("Actual"), today and later are forecast.
-	now := time.Now().UTC()
-	year := now.Year()
-	past := now.AddDate(0, 0, -14).Format("2006-01-02")
-	future := now.AddDate(0, 0, 14).Format("2006-01-02")
-	d := models.Data{
-		Settings: models.Settings{Year: year, FederalState: "BY", WeeklyTargetHours: 40, FiscalYearStartMonth: 1},
-		Projects: []models.Project{{ID: "p1", Name: "Alpha", BudgetHours: 100, Active: true, FiscalYear: year}},
-		Entries: []models.Entry{
-			{Date: past, ProjectID: "p1", Hours: 8},
-			{Date: future, ProjectID: "p1", Hours: 5},
-		},
+	// today are booked ("Actual"), today and later are forecast. Each case books
+	// 8 h 14 days before today and 5 h 14 days after it. Around New Year one of
+	// them belongs to the neighbouring fiscal year (start month January).
+	cases := []struct {
+		today                               string
+		actual, forecast, carryOver, future float64
+		remaining                           float64
+	}{
+		{today: "2026-07-15", actual: 8, forecast: 5, remaining: 87},
+		{today: "2026-12-17", actual: 8, forecast: 5, remaining: 87},
+		{today: "2026-12-18", actual: 8, future: 5, remaining: 92},
+		{today: "2026-12-30", actual: 8, future: 5, remaining: 92},
+		{today: "2026-12-31", actual: 8, future: 5, remaining: 92},
+		{today: "2027-01-01", forecast: 5, carryOver: 8, remaining: 87},
+		{today: "2027-01-14", forecast: 5, carryOver: 8, remaining: 87},
+		{today: "2027-01-15", actual: 8, forecast: 5, remaining: 87},
 	}
-	ys := BuildYearSummary(d, holidays.New(year, "BY"))
-	var alpha ProjectSummary
-	for _, p := range ys.Projects {
-		if p.Project.ID == "p1" {
-			alpha = p
-		}
-	}
-	if alpha.Actual != 8 {
-		t.Errorf("alpha actual (past) = %v, want 8", alpha.Actual)
-	}
-	if alpha.Forecast != 5 {
-		t.Errorf("alpha forecast (future) = %v, want 5", alpha.Forecast)
-	}
-	if alpha.Consumed != 13 {
-		t.Errorf("alpha consumed (all) = %v, want 13", alpha.Consumed)
-	}
-	if alpha.Remaining != 87 {
-		t.Errorf("alpha remaining = %v, want 87", alpha.Remaining)
+	for _, c := range cases {
+		t.Run(c.today, func(t *testing.T) {
+			today, err := time.Parse("2006-01-02", c.today)
+			if err != nil {
+				t.Fatal(err)
+			}
+			year := today.Year()
+			d := models.Data{
+				Settings: models.Settings{Year: year, FederalState: "BY", WeeklyTargetHours: 40, FiscalYearStartMonth: 1},
+				Projects: []models.Project{{ID: "p1", Name: "Alpha", BudgetHours: 100, Active: true, FiscalYear: year}},
+				Entries: []models.Entry{
+					{Date: today.AddDate(0, 0, -14).Format("2006-01-02"), ProjectID: "p1", Hours: 8},
+					{Date: today.AddDate(0, 0, 14).Format("2006-01-02"), ProjectID: "p1", Hours: 5},
+				},
+			}
+			ys := buildYearSummary(d, holidays.New(year, "BY"), today)
+			if len(ys.Projects) != 1 {
+				t.Fatalf("projects = %d, want 1", len(ys.Projects))
+			}
+			alpha := ys.Projects[0]
+			if alpha.Actual != c.actual {
+				t.Errorf("alpha actual (past) = %v, want %v", alpha.Actual, c.actual)
+			}
+			if alpha.Forecast != c.forecast {
+				t.Errorf("alpha forecast (future) = %v, want %v", alpha.Forecast, c.forecast)
+			}
+			if want := c.actual + c.forecast; alpha.Consumed != want {
+				t.Errorf("alpha consumed (this FY) = %v, want %v", alpha.Consumed, want)
+			}
+			if alpha.CarryOver != c.carryOver {
+				t.Errorf("alpha carry-over (earlier FY) = %v, want %v", alpha.CarryOver, c.carryOver)
+			}
+			if alpha.FutureFY != c.future {
+				t.Errorf("alpha future FY = %v, want %v", alpha.FutureFY, c.future)
+			}
+			if alpha.Remaining != c.remaining {
+				t.Errorf("alpha remaining = %v, want %v", alpha.Remaining, c.remaining)
+			}
+		})
 	}
 }
 
