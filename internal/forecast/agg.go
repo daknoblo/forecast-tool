@@ -366,10 +366,14 @@ func FiscalYearOf(t time.Time, startMonth int) int {
 // years: the summary itself is restricted to d.Settings.Year, while the other
 // years are needed for the carry-over and the per-year split.
 func BuildYearSummary(d models.Data, cal *holidays.Calendar) YearSummary {
+	return buildYearSummary(d, cal, time.Now().UTC())
+}
+
+func buildYearSummary(d models.Data, cal *holidays.Calendar, now time.Time) YearSummary {
 	year := d.Settings.Year
 	startMonth := d.Settings.FiscalYearStartMonth
 	fyStart, fyEnd := FiscalYear(year, startMonth)
-	today := time.Now().UTC().Truncate(24 * time.Hour)
+	today := now.UTC().Truncate(24 * time.Hour)
 	todayStr := today.Format("2006-01-02")
 	hidx := hoursIndex(d.Entries)
 
@@ -2038,9 +2042,14 @@ func BuildSankey(d models.Data, cal *holidays.Calendar, rangeKey string, offset 
 	data.Total = round1(data.Total)
 	data.CapacityTotal = round1(data.CapacityTotal)
 	data.FreeTotal = round1(data.CapacityTotal - data.Total)
-	if firstISO != "" {
-		data.RangeLabel = formatDayDot(firstISO, d.Settings.Language) + " – " + formatDayDot(lastISO, d.Settings.Language)
+	// A fiscal year starting on a weekend has a first week without any weekday
+	// inside it; label such a span with its in-year days instead of nothing.
+	if firstISO == "" {
+		from := FYWeekMonday(year, startMonth, startWeek)
+		firstISO = max(from.Format(isoDate), fyStartISO)
+		lastISO = min(from.AddDate(0, 0, 7*weeks-1).Format(isoDate), fyEndISO)
 	}
+	data.RangeLabel = formatDayDot(firstISO, d.Settings.Language) + " – " + formatDayDot(lastISO, d.Settings.Language)
 	return data
 }
 

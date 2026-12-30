@@ -287,6 +287,9 @@ func TestPrivateModeShowsSampleDataInsteadOfTheRealOne(t *testing.T) {
 		t.Fatalf("storage.New: %v", err)
 	}
 	if err := store.Mutate(func(d *models.Data) error {
+		// Pinned: a fiscal year starting on a weekend (FY 2029 does) has an empty
+		// first week, which would trip the collapsed-bar check below.
+		d.Settings.Year = 2027
 		d.Projects = append(d.Projects, models.Project{
 			ID: "p1", AssignmentID: "9998887", Name: "Geheimprojekt", BudgetHours: 120,
 			Color: "#2563eb", Active: true, FiscalYear: d.Settings.Year,
