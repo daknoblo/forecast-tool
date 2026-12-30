@@ -533,27 +533,29 @@ func TestSankeyBucketsAreConsistent(t *testing.T) {
 // Shifting the horizon must never leave the fiscal year, and the navigation
 // flags have to match the clamping.
 func TestSankeyOffsetStaysInsideTheYear(t *testing.T) {
-	year := currentFY(7)
-	d := genData(year, 7, 8)
-	cal := calFor(d)
-	maxW := FYWeeks(year, 7)
+	// FY 2029 starts on Saturday 01.07.2028, so its first week has no weekday.
+	for _, year := range []int{currentFY(7), 2029} {
+		d := genData(year, 7, 8)
+		cal := calFor(d)
+		maxW := FYWeeks(year, 7)
 
-	for _, r := range SankeyRanges {
-		for _, off := range []int{-1000, -60, -1, 0, 1, 60, 1000} {
-			data := BuildSankey(d, cal, r.Key, off)
-			if len(data.Buckets) == 0 {
-				t.Fatalf("%s off=%d: no buckets", r.Key, off)
-			}
-			if len(data.Buckets) > maxW {
-				t.Errorf("%s off=%d: %d buckets > %d weeks", r.Key, off, len(data.Buckets), maxW)
-			}
-			for _, b := range data.Buckets {
-				if b.WeekdayHours > 5*HolidayDayHours {
-					t.Errorf("%s off=%d %s: %v weekday hours in one week", r.Key, off, b.Label, b.WeekdayHours)
+		for _, r := range SankeyRanges {
+			for _, off := range []int{-1000, -60, -1, 0, 1, 60, 1000} {
+				data := BuildSankey(d, cal, r.Key, off)
+				if len(data.Buckets) == 0 {
+					t.Fatalf("fy=%d %s off=%d: no buckets", year, r.Key, off)
 				}
-			}
-			if data.RangeLabel == "" {
-				t.Errorf("%s off=%d: no range label", r.Key, off)
+				if len(data.Buckets) > maxW {
+					t.Errorf("fy=%d %s off=%d: %d buckets > %d weeks", year, r.Key, off, len(data.Buckets), maxW)
+				}
+				for _, b := range data.Buckets {
+					if b.WeekdayHours > 5*HolidayDayHours {
+						t.Errorf("fy=%d %s off=%d %s: %v weekday hours in one week", year, r.Key, off, b.Label, b.WeekdayHours)
+					}
+				}
+				if data.RangeLabel == "" {
+					t.Errorf("fy=%d %s off=%d: no range label", year, r.Key, off)
+				}
 			}
 		}
 	}

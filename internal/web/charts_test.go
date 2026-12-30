@@ -227,14 +227,16 @@ func TestProgressDateCalendarBoundaries(t *testing.T) {
 
 func TestGoalChartsUseTheirPeriodStart(t *testing.T) {
 	h, store := newTestServer(t)
+	// Always a fiscal year ahead of today, so every crossing is still a forecast.
+	year := time.Now().UTC().Year() + 3
 	if err := store.Mutate(func(d *models.Data) error {
-		d.Settings.Year, d.Settings.FiscalYearStartMonth = 2030, 7
+		d.Settings.Year, d.Settings.FiscalYearStartMonth = year, 7
 		zero := 0
-		d.FiscalYears[2030] = models.FiscalYearSettings{WeekdayHours: 120, HolidayDays: &zero}
+		d.FiscalYears[year] = models.FiscalYearSettings{WeekdayHours: 120, HolidayDays: &zero}
 		d.Projects = append(d.Projects, models.Project{
-			ID: "crossing", AssignmentID: "crossing", Name: "Crossing", FiscalYear: 2030, Active: true,
+			ID: "crossing", AssignmentID: "crossing", Name: "Crossing", FiscalYear: year, Active: true,
 		})
-		start, _ := forecast.FiscalYear(2030, 7)
+		start, _ := forecast.FiscalYear(year, 7)
 		for m := 0; m < 12; m++ {
 			d.Entries = append(d.Entries, models.Entry{ProjectID: "crossing", Date: start.AddDate(0, m, 0).Format("2006-01-02"), Hours: 10})
 		}
@@ -248,7 +250,8 @@ func TestGoalChartsUseTheirPeriodStart(t *testing.T) {
 		t.Fatalf("goal status = %d", rec.Code)
 	}
 	labels := regexp.MustCompile(`<text class="target-crossing-label"[^>]*>([^<]+)</text>`).FindAllStringSubmatch(rec.Body.String(), -1)
-	want := []string{"30.06.2030", "31.12.2029", "30.06.2030", "30.09.2029", "31.12.2029", "31.03.2030", "30.06.2030"}
+	first, last := strconv.Itoa(year-1), strconv.Itoa(year)
+	want := []string{"30.06." + last, "31.12." + first, "30.06." + last, "30.09." + first, "31.12." + first, "31.03." + last, "30.06." + last}
 	if len(labels) != len(want) {
 		t.Fatalf("%d labels, want %d", len(labels), len(want))
 	}
